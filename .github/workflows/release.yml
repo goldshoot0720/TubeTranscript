@@ -3,19 +3,32 @@ name: Publish macOS release
 on:
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish
+        required: true
+        type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
 jobs:
   release:
     runs-on: macos-15
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - name: Check tag and architecture
         run: |
           version=$(plutil -extract CFBundleShortVersionString raw desktop/Mac/Info.plist)
-          test "v$version" = "$GITHUB_REF_NAME"
+          test "v$version" = "$RELEASE_TAG"
           test "$(uname -m)" = arm64
       - uses: actions/setup-python@v5
         with:
@@ -34,6 +47,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip \
-            --verify-tag --title "TubeTranscript ${GITHUB_REF_NAME#v}" \
+          gh release create "$RELEASE_TAG" dist/*.zip \
+            --verify-tag --title "TubeTranscript ${RELEASE_TAG#v}" \
             --generate-notes --notes-file desktop/Mac/release-install.md
