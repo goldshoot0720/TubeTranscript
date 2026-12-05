@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TubeTranscript · 雙語動態字幕</title>
-<link rel="stylesheet" href="/static/style.css?v=10">
+<link rel="stylesheet" href="/static/style.css?v=11">
 <style>
   /* 字幕位置：固定在播放器底部控制列（時間軸）之上 */
   .subs { bottom: max(96px, 18%); }
@@ -169,7 +169,9 @@
       <div class="player-col">
         <div class="stage" id="stage">
           <div id="ytHost"></div>
-          <video id="localVideo" aria-label="本機影片" controls playsinline hidden></video>
+          <video id="localVideo" aria-label="本機影片" controls playsinline hidden>
+            <track id="localCaptions" kind="captions" label="TubeTranscript 字幕" default>
+          </video>
           <div class="subs" id="subs">
             <div class="sub-orig" id="subOrig"></div>
             <div class="sub-trans" id="subTrans"></div>
@@ -254,6 +256,6 @@
   <div class="drawer-body" id="historyList"></div>
 </dialog>
 
-<script src="/static/app.js?v=10"></script>
+<script src="/static/app.js?v=11"></script>
 </body>
 </html>

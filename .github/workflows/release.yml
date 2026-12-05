@@ -1,0 +1,39 @@
+name: Publish macOS release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag and architecture
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw desktop/Mac/Info.plist)
+          test "v$version" = "$GITHUB_REF_NAME"
+          test "$(uname -m)" = arm64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and verify both packages
+        run: |
+          ./desktop/package-macos.sh
+          for zip in dist/*.zip; do unzip -tq "$zip"; done
+          ditto -x -k dist/*-standalone.zip "$RUNNER_TEMP/standalone"
+          test -x "$RUNNER_TEMP/standalone/TubeTranscript"
+          codesign --verify "$RUNNER_TEMP/standalone/TubeTranscript"
+      - name: Publish app and standalone executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --verify-tag --title "TubeTranscript ${GITHUB_REF_NAME#v}" \
+            --generate-notes --notes-file desktop/Mac/release-install.md

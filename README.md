@@ -22,6 +22,10 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
 open dist/TubeTranscript.app
 ```
 
+若要製作可直接複製到桌面的單一執行檔，執行 `./desktop/package-macos.sh`。輸出位於 `dist/TubeTranscript`，首次啟動會將內含的 App 展開至 `~/Library/Caches/TubeTranscript/Standalone/`。兩個發行用 ZIP 也會輸出至 `dist/`。
+
+推送與 `desktop/Mac/Info.plist` 版本相符的 Git 標籤（例如 `v1.0.1`）後，GitHub Actions 會建置 Apple Silicon 版並將兩個 ZIP 發布至 GitHub Releases。
+
 ## 網頁版快速開始
 
 ```bash

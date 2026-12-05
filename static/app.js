@@ -126,15 +126,17 @@ function init() {
 
   $("#offset").addEventListener("input", (e) => {
     state.offset = parseFloat(e.target.value);
+    if (!$("#localVideo").hidden) updateLocalCaptions();
     $("#offsetVal").textContent = `${state.offset > 0 ? "+" : ""}${state.offset.toFixed(1)}s`;
   });
 
   $("#fsBtn").addEventListener("click", toggleFullscreen);
-  document.addEventListener("fullscreenchange", () => {
-    const on = document.fullscreenElement === $("#stage");
-    $("#fsBtn").classList.toggle("on", on);
-    $("#fsBtn").title = on ? "離開全螢幕（F）" : "全螢幕（F）";
-  });
+  document.addEventListener("fullscreenchange", updateFullscreen);
+  document.addEventListener("webkitfullscreenchange", updateFullscreen);
+  const video = $("#localVideo");
+  video.addEventListener("webkitbeginfullscreen", () => setNativeCaptions(true));
+  video.addEventListener("webkitendfullscreen", () => setNativeCaptions(false));
+  video.addEventListener("webkitpresentationmodechanged", updateFullscreen);
 
   $("#exportBtns").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -440,6 +442,7 @@ function setMode(mode) {
   const subs = $("#subs");
   subs.classList.toggle("hide-orig", mode === "trans");
   subs.classList.toggle("hide-trans", mode === "orig");
+  if (!$("#localVideo").hidden) updateLocalCaptions();
 }
 
 function seekTo(ms) {
@@ -499,6 +502,48 @@ function playerMessage(text, videoId) {
   $("#subs").hidden = true;
 }
 
+// Native video fullscreen only renders the video and its own text tracks.
+function vttTimestamp(ms) {
+  const seconds = Math.floor(ms / 1000);
+  const pad = value => String(value).padStart(2, "0");
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}.${String(ms % 1000).padStart(3, "0")}`;
+}
+
+function updateLocalCaptions() {
+  const element = $("#localCaptions");
+  const previous = element.getAttribute("src");
+  const cues = state.data.cues;
+  const offset = Math.round(state.offset * 1000);
+  const blocks = ["WEBVTT\n"];
+  const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  for (const [i, cue] of cues.entries()) {
+    const lines = [];
+    if (state.mode !== "trans" && cue.orig) lines.push(escape(cue.orig));
+    if (state.mode !== "orig" && cue.trans) lines.push(`<c.yellow>${escape(cue.trans)}</c>`);
+    const start = Math.max(0, cue.start - offset);
+    // Match the overlay's short hold at the end of a line without overlapping the next.
+    const end = Math.min(cue.end + 220, cues[i + 1]?.start ?? Infinity) - offset;
+    if (lines.length && end > start) blocks.push(`${vttTimestamp(start)} --> ${vttTimestamp(end)}\n${lines.join("\n")}\n`);
+  }
+  element.src = URL.createObjectURL(new Blob([blocks.join("\n")], { type: "text/vtt" }));
+  updateFullscreen();
+  if (previous) URL.revokeObjectURL(previous);
+}
+
+function setNativeCaptions(show) {
+  if (!$("#localVideo").hidden) $("#localCaptions").track.mode = show ? "showing" : "hidden";
+}
+
+function updateFullscreen() {
+  const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+  const video = $("#localVideo");
+  const native = fullscreen === video || video.webkitPresentationMode === "fullscreen" || video.webkitDisplayingFullscreen;
+  setNativeCaptions(native);
+  const on = native || fullscreen === $("#stage");
+  $("#fsBtn").classList.toggle("on", !!on);
+  $("#fsBtn").title = on ? "離開全螢幕（F）" : "全螢幕（F）";
+}
+
 function openLocalMedia(file) {
   destroyPlayer();
   const video = $("#localVideo");
@@ -509,6 +554,7 @@ function openLocalMedia(file) {
   $("#subs").hidden = false;
   video.onloadedmetadata = () => {
     if (generation !== state.playerGeneration) return;
+    updateFullscreen();
     state.playerReady = true;
     startTick();
   };
@@ -525,6 +571,10 @@ function openLocalMedia(file) {
     pauseVideo: () => video.pause(),
     destroy: () => {
       video.onloadedmetadata = video.onerror = null;
+      setNativeCaptions(false);
+      const captions = $("#localCaptions");
+      URL.revokeObjectURL(captions.src);
+      captions.removeAttribute("src");
       video.pause();
       video.removeAttribute("src");
       video.load();
@@ -533,6 +583,7 @@ function openLocalMedia(file) {
     },
   };
   video.src = fileUrl;
+  updateLocalCaptions();
   video.play().catch(() => {});
 }
 
