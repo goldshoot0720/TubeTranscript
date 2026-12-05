@@ -7,7 +7,22 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
             → 切句 → 整句翻譯 → 依時間分配 → 播放器 + 字幕檔
 ```
 
-## 快速開始
+## macOS 桌面 App
+
+從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載 Apple Silicon 版 ZIP，解壓縮後在 Finder 開啟 `TubeTranscript.app`。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。金鑰只保留在本次開啟的 App 中。
+
+在「新增字幕」貼上連結並送出。處理完成後會開啟播放器，可搜尋字幕、點選時間碼，或在上方選擇格式、語言並匯出。遇到 YouTube 錯誤 101 或 150 時，點「選取本機影音」，開啟同一剪輯版本的影片或音訊即可同步字幕。
+
+桌面結果保存在 `~/Library/Application Support/TubeTranscript/jobs/`。從專案內啟動 App 時，會將網頁版最近完成的結果匯入「最近紀錄」，直接開啟即可。
+
+從原始碼建置需要 .NET 10 SDK、Python 3.10 以上版本及 Xcode Command Line Tools。在專案根目錄執行：
+
+```bash
+./desktop/build-macos.sh
+open dist/TubeTranscript.app
+```
+
+## 網頁版快速開始
 
 ```bash
 ./run.sh

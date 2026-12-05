@@ -7,6 +7,7 @@ const state = {
   data: null,
   player: null,
   playerReady: false,
+  playerGeneration: 0,
   cueIdx: -1,
   wordIdx: -1,
   wordSpans: [],
@@ -50,6 +51,15 @@ async function api(path, opts = {}) {
 /* ------------------------------------------------------------ 初始化 */
 
 function init() {
+  const desktop = new URLSearchParams(location.search).has("desktop");
+  document.body.classList.toggle("desktop-player", desktop);
+  $("#chooseLocal").addEventListener("click", () => $("#localFile").click());
+  $("#chooseFallback").addEventListener("click", () => $("#localFile").click());
+  $("#localFile").addEventListener("change", (event) => {
+    const file = event.target.files[0];
+    if (file) openLocalMedia(file);
+    event.target.value = "";
+  });
   const savedKey = localStorage.getItem("tt_key") || "";
   if (savedKey) $("#key").value = savedKey;
 
@@ -137,7 +147,27 @@ function init() {
 
   $("#historyBtn").addEventListener("click", openDrawer);
   $("#drawerClose").addEventListener("click", closeDrawer);
-  $("#drawerMask").addEventListener("click", closeDrawer);
+  $("#drawer").addEventListener("click", e => {
+    if (e.target === $("#drawer")) {
+      const rect = e.target.getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) closeDrawer();
+    }
+  });
+  $("#featureOpen").addEventListener("click", () => openHistoryResult(state.history[0].id));
+  $("#composeBtn").addEventListener("click", () => {
+    if (state.playerReady) state.player.pauseVideo();
+    document.body.classList.remove("has-result");
+    $("#result").hidden = true;
+    $("#composeBtn").hidden = true;
+    $("#resumeBtn").hidden = false;
+    $("#url").focus();
+  });
+  $("#resumeBtn").addEventListener("click", () => {
+    document.body.classList.add("has-result");
+    $("#result").hidden = false;
+    $("#composeBtn").hidden = false;
+    $("#resumeBtn").hidden = true;
+  });
 
   document.addEventListener("keydown", onKey);
 
@@ -146,9 +176,9 @@ function init() {
 
   const m = location.hash.match(/job=([a-f0-9]{6,})/);
   if (m) {
-    $("#emptyState").hidden = true;
-    showResult(m[1]).catch(() => {
-      $("#emptyState").hidden = false;
+    showResult(m[1]).catch((error) => {
+      $("#progressCard").hidden = false;
+      showError(error.message);
     });
   }
 }
@@ -199,6 +229,7 @@ async function verifyKey() {
 /* ------------------------------------------------------------ 建立任務 */
 
 async function startJob() {
+  if ($("#runBtn").disabled) return;
   const url = $("#url").value.trim();
   const apiKey = $("#key").value.trim();
   if (!url) return shake($("#url"));
@@ -206,11 +237,13 @@ async function startJob() {
   if ($("#rememberKey").checked) localStorage.setItem("tt_key", apiKey);
 
   $("#runBtn").disabled = true;
+  $("#historyBtn").disabled = $("#featureOpen").disabled = true;
   $("#runBtn .btn-label").textContent = "處理中";
   $("#runBtn .spinner").hidden = false;
   $("#errorBox").hidden = true;
   $("#result").hidden = true;
-  $("#emptyState").hidden = true;
+  $("#resumeBtn").hidden = true;
+  $("#composeBtn").hidden = true;
   $("#progressCard").hidden = false;
   document.body.classList.remove("has-result");
   $("#jobTitle").textContent = "準備中…";
@@ -304,6 +337,7 @@ async function poll() {
 
 function finishRun() {
   $("#runBtn").disabled = false;
+  $("#historyBtn").disabled = $("#featureOpen").disabled = false;
   $("#runBtn .btn-label").textContent = "產生字幕";
   $("#runBtn .spinner").hidden = true;
 }
@@ -352,8 +386,10 @@ async function showResult(jobId) {
   $("#cueCount").textContent = `${data.stats.cues} 句`;
   $("#result").hidden = false;
   $("#progressCard").hidden = true;
-  $("#emptyState").hidden = true;
+  $("#resumeBtn").hidden = true;
+  $("#composeBtn").hidden = false;
 
+  $("#search").value = "";
   renderList();
   setMode(state.mode);
   $("#subs").style.setProperty("--scale", state.size);
@@ -374,12 +410,13 @@ function renderList() {
   state.items = [];
 
   state.data.cues.forEach((c, i) => {
-    const el = document.createElement("div");
+    const el = document.createElement("button");
+    el.type = "button";
     el.className = "cue";
     el.dataset.i = i;
-    el.innerHTML = `<div class="time">${fmtTime(c.start)}</div>
-      <div><div class="o">${escapeHtml(c.orig || "")}</div>
-      <div class="t">${escapeHtml(c.trans || "")}</div></div>`;
+    el.innerHTML = `<span class="time">${fmtTime(c.start)}</span>
+      <span><span class="o">${escapeHtml(c.orig || "")}</span>
+      <span class="t">${escapeHtml(c.trans || "")}</span></span>`;
     el.addEventListener("click", () => seekTo(c.start));
     frag.appendChild(el);
     state.items.push(el);
@@ -453,20 +490,70 @@ function loadYT() {
   });
 }
 
+function playerMessage(text, videoId) {
+  $("#stageMsg").hidden = false;
+  $("#playerMessage").textContent = text;
+  const link = $("#watchOriginal");
+  link.hidden = !videoId;
+  if (videoId) link.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId);
+  $("#subs").hidden = true;
+}
+
+function openLocalMedia(file) {
+  destroyPlayer();
+  const video = $("#localVideo");
+  const fileUrl = URL.createObjectURL(file);
+  const generation = state.playerGeneration;
+  video.hidden = false;
+  $("#stageMsg").hidden = true;
+  $("#subs").hidden = false;
+  video.onloadedmetadata = () => {
+    if (generation !== state.playerGeneration) return;
+    state.playerReady = true;
+    startTick();
+  };
+  video.onerror = () => {
+    if (generation !== state.playerGeneration) return;
+    state.playerReady = false;
+    playerMessage("無法播放這個檔案，請選擇相同版本的 MP4 或其他支援格式。");
+  };
+  state.player = {
+    getCurrentTime: () => video.currentTime,
+    getPlayerState: () => video.paused ? 2 : 1,
+    seekTo: (seconds) => { video.currentTime = Math.max(0, seconds); },
+    playVideo: () => video.play().catch(() => {}),
+    pauseVideo: () => video.pause(),
+    destroy: () => {
+      video.onloadedmetadata = video.onerror = null;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.hidden = true;
+      URL.revokeObjectURL(fileUrl);
+    },
+  };
+  video.src = fileUrl;
+  video.play().catch(() => {});
+}
+
 async function initPlayer(video) {
+  const generation = state.playerGeneration;
   const msg = $("#stageMsg");
   msg.hidden = true;
   $("#subs").hidden = false;
 
   if (!video.id) {
-    msg.hidden = false;
-    msg.textContent = "此連結不是 YouTube 影片，無法內嵌播放；字幕仍可瀏覽與下載。";
+    playerMessage("請選取與字幕相符的本機影音播放。");
     return;
   }
 
   try {
     const YT = await loadYT();
-    state.player = new YT.Player("ytplayer", {
+    if (generation !== state.playerGeneration) return;
+    const mount = document.createElement("div");
+    mount.id = "ytplayer";
+    $("#ytHost").replaceChildren(mount);
+    state.player = new YT.Player(mount, {
       videoId: video.id,
       playerVars: {
         rel: 0,
@@ -478,32 +565,31 @@ async function initPlayer(video) {
       },
       events: {
         onReady: () => {
+          if (generation !== state.playerGeneration) return;
           state.playerReady = true;
           startTick();
         },
         onError: (e) => {
+          if (generation !== state.playerGeneration) return;
           state.playerReady = false;
-          msg.hidden = false;
-          msg.innerHTML =
-            "這段影片不允許嵌入播放（錯誤 " + e.data + "）。<br>你仍可瀏覽右側字幕，或" +
-            `<a href="https://www.youtube.com/watch?v=${video.id}" target="_blank" rel="noopener" style="color:#a5b4fc">在 YouTube 開啟</a>。`;
-          $("#subs").hidden = true;
+          const reason = [101, 150].includes(e.data) ? "影片擁有者已停用嵌入播放" : "YouTube 播放器無法播放此影片";
+          playerMessage(reason + "（" + e.data + "）。可選取相同版本的本機影音同步字幕。", video.id);
         },
       },
     });
   } catch (err) {
-    msg.hidden = false;
-    msg.textContent = `${err.message}。字幕列表與下載功能仍可使用。`;
+    if (generation === state.playerGeneration) playerMessage(err.message + "。可選取本機影音同步字幕。", video.id);
   }
 }
 
 function destroyPlayer() {
+  state.playerGeneration++;
   if (state.player && state.player.destroy) {
     try { state.player.destroy(); } catch { /* noop */ }
   }
   state.player = null;
   state.playerReady = false;
-  $("#ytplayer").innerHTML = "";
+  $("#ytHost").replaceChildren();
 }
 
 function startTick() {
@@ -628,7 +714,7 @@ function toggleFullscreen() {
 
 function onKey(e) {
   const tag = (e.target.tagName || "").toLowerCase();
-  if (["input", "textarea", "select"].includes(tag)) return;
+  if (["input", "textarea", "select", "button", "video", "a"].includes(tag)) return;
   if ($("#result").hidden) return;
 
   if (e.code === "Space") {
@@ -662,38 +748,67 @@ async function loadHistory() {
     state.history = [];
   }
   const box = $("#historyList");
-  if (!state.history.length) {
-    box.innerHTML = '<div class="empty">還沒有完成的紀錄</div>';
+  box.replaceChildren();
+  const latest = state.history[0];
+  if (!latest) {
+    $("#featureOpen").hidden = true;
+    $("#featureTitle").textContent = "尚無字幕紀錄";
+    $("#featureMeta").textContent = "完成第一段轉錄後，可在這裡接續校閱。";
+    $("#featureThumb").hidden = true;
+    box.textContent = "目前沒有已完成的轉錄。";
     return;
   }
-  box.innerHTML = state.history
-    .map(
-      (h) => `<div class="hist" data-id="${h.id}">
-        <img src="${h.thumb || ""}" alt="" loading="lazy">
-        <div>
-          <div class="h-title">${escapeHtml(h.title || "未命名")}</div>
-          <div class="h-meta">${fmtTime((h.duration || 0) * 1000)} · ${h.cues} 句 · ${escapeHtml(h.created || "")}</div>
-        </div>
-      </div>`
-    )
-    .join("");
-  $$(".hist", box).forEach((el) =>
-    el.addEventListener("click", async () => {
-      closeDrawer();
-      $("#progressCard").hidden = true;
-      await showResult(el.dataset.id);
-    })
-  );
+  $("#featureTitle").textContent = latest.title || "未命名影片";
+  $("#featureMeta").textContent = historyMeta(latest);
+  $("#featureOpen").hidden = false;
+  const cover = $("#featureThumb");
+  if (cover.getAttribute("src") !== latest.thumb) cover.hidden = true;
+  cover.onload = () => { cover.hidden = false; };
+  cover.onerror = () => { cover.hidden = true; };
+  if (latest.thumb && cover.getAttribute("src") !== latest.thumb) cover.src = latest.thumb;
+  else if (latest.thumb && cover.complete && cover.naturalWidth) cover.hidden = false;
+
+  for (const item of state.history) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "hist";
+    const thumb = document.createElement("img");
+    thumb.alt = "";
+    thumb.loading = "lazy";
+    if (item.thumb) thumb.src = item.thumb;
+    const copy = document.createElement("span");
+    const title = document.createElement("strong");
+    title.textContent = item.title || "未命名影片";
+    const meta = document.createElement("small");
+    meta.textContent = historyMeta(item);
+    copy.append(title, meta);
+    button.append(thumb, copy);
+    button.addEventListener("click", () => openHistoryResult(item.id));
+    box.append(button);
+  }
+}
+
+function historyMeta(item) {
+  return [fmtTime((item.duration || 0) * 1000), item.cues + " 句字幕", item.created].filter(Boolean).join("  ·  ");
+}
+
+async function openHistoryResult(id) {
+  if ($("#runBtn").disabled) return;
+  closeDrawer();
+  try {
+    await showResult(id);
+  } catch (error) {
+    $("#progressCard").hidden = false;
+    showError(error.message);
+  }
 }
 
 function openDrawer() {
-  $("#drawer").hidden = false;
-  $("#drawerMask").hidden = false;
+  $("#drawer").showModal();
   loadHistory();
 }
 function closeDrawer() {
-  $("#drawer").hidden = true;
-  $("#drawerMask").hidden = true;
+  $("#drawer").close();
 }
 
 init();

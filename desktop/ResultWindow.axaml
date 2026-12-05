@@ -1,0 +1,23 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TubeTranscript.ResultWindow" Width="1100" Height="720" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,*">
+    <Border Background="#202524" BorderBrush="#333A36" BorderThickness="0,0,0,1" Padding="18,10">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <StackPanel VerticalAlignment="Center" Spacing="3">
+          <TextBlock Text="字幕校閱" Foreground="#FAF7EB" FontSize="18" FontWeight="Bold"/>
+          <TextBlock Name="ExportStatus" Foreground="#D6DDCE" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
+        </StackPanel>
+        <ComboBox Name="Format" Grid.Column="1" AutomationProperties.Name="字幕檔格式" SelectedIndex="0" MinWidth="90">
+          <ComboBoxItem Content="SRT" Tag="srt"/><ComboBoxItem Content="ASS" Tag="ass"/>
+          <ComboBoxItem Content="VTT" Tag="vtt"/><ComboBoxItem Content="TXT" Tag="txt"/>
+        </ComboBox>
+        <ComboBox Name="Mode" Grid.Column="2" Margin="8,0" AutomationProperties.Name="匯出語言" SelectedIndex="0" MinWidth="96">
+          <ComboBoxItem Content="雙語" Tag="both"/><ComboBoxItem Content="原文" Tag="orig"/><ComboBoxItem Content="譯文" Tag="trans"/>
+        </ComboBox>
+        <Button Name="Save" Classes="action" Grid.Column="3" Content="匯出字幕"/>
+      </Grid>
+    </Border>
+    <ContentControl Name="PlayerArea" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+  </Grid>
+</Window>

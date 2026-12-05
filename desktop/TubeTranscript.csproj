@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Content Include="$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib" Link="libTranscriptPlayer.dylib"
+             ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+  </ItemGroup>
+  <Target Name="BuildMacPlayer" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="Mac/Player.m" Outputs="$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib">
+    <MakeDir Directories="$(BaseIntermediateOutputPath)native"/>
+    <Exec Command="xcrun clang -mmacosx-version-min=14.0 -fobjc-arc -dynamiclib -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers Mac/Player.m -o &quot;$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib&quot;"/>
+  </Target>
+</Project>

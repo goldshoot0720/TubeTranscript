@@ -29,7 +29,7 @@ from pydantic import BaseModel
 import subtitles as subs
 
 BASE = Path(__file__).resolve().parent
-JOBS_DIR = BASE / "jobs"
+JOBS_DIR = Path(os.environ.get("TUBETRANSCRIPT_DATA_DIR", BASE)) / "jobs"
 STATIC_DIR = BASE / "static"
 if not JOBS_DIR.exists():
     JOBS_DIR.mkdir(parents=True, exist_ok=True)

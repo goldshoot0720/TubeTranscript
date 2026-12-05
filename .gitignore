@@ -15,3 +15,8 @@ jobs/
 .workbuddy-ai/
 .vscode/
 .idea/
+
+# 桌面版建置輸出
+desktop/bin/
+desktop/obj/
+dist/

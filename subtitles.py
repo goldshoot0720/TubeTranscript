@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -16,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
-CACHE_PATH = Path(__file__).resolve().parent / ".cache" / "translate.json"
+CACHE_PATH = Path(os.environ.get("TUBETRANSCRIPT_DATA_DIR", Path(__file__).resolve().parent)) / ".cache" / "translate.json"
 SEP = " ||| "
 SENT_END = ".!?。！？…．"
 CLAUSE_END = ",;:、，；：—–"
