@@ -9,7 +9,7 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
 
 ## macOS 桌面 App
 
-從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載 Apple Silicon 版 ZIP，解壓縮後在 Finder 開啟 `TubeTranscript.app`。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。金鑰只保留在本次開啟的 App 中。
+從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載檔名以 `-macos-arm64.zip` 結尾的一般版。解壓縮後，將 `TubeTranscript.app` 拖到桌面，雙擊圖示即可直接進入字幕工作室。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。金鑰只保留在本次開啟的 App 中。
 
 在「新增字幕」貼上連結並送出。處理完成後會開啟播放器，可搜尋字幕、點選時間碼，或在上方選擇格式、語言並匯出。遇到 YouTube 錯誤 101 或 150 時，點「選取本機影音」，開啟同一剪輯版本的影片或音訊即可同步字幕。
 
@@ -22,7 +22,7 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
 open dist/TubeTranscript.app
 ```
 
-若要製作可直接複製到桌面的單一執行檔，執行 `./desktop/package-macos.sh`。輸出位於 `dist/TubeTranscript`，首次啟動會將內含的 App 展開至 `~/Library/Caches/TubeTranscript/Standalone/`。兩個發行用 ZIP 也會輸出至 `dist/`。
+建置後可將 `dist/TubeTranscript.app` 複製到桌面。執行 `./desktop/package-macos.sh` 會另外產生命令列用的單一執行檔 `dist/TubeTranscript` 和兩個發行用 ZIP。從 Finder 雙擊這個命令列執行檔會開啟「終端機」。單檔版首次啟動會將內含的 App 展開至 `~/Library/Caches/TubeTranscript/Standalone/`。
 
 推送與 `desktop/Mac/Info.plist` 版本相符的 Git 標籤（例如 `v1.0.1`）後，GitHub Actions 會建置 Apple Silicon 版並將兩個 ZIP 發布至 GitHub Releases。
 
