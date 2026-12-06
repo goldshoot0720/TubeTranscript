@@ -15,8 +15,8 @@
              ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
   <Target Name="BuildMacPlayer" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))"
-          Inputs="Mac/Player.m" Outputs="$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib">
+          Inputs="Mac/Player.m;Mac/KeyCache.m" Outputs="$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib">
     <MakeDir Directories="$(BaseIntermediateOutputPath)native"/>
-    <Exec Command="xcrun clang -mmacosx-version-min=14.0 -fobjc-arc -dynamiclib -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers Mac/Player.m -o &quot;$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib&quot;"/>
+    <Exec Command="xcrun clang -mmacosx-version-min=14.0 -fobjc-arc -dynamiclib -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers -framework Security Mac/Player.m Mac/KeyCache.m -o &quot;$(BaseIntermediateOutputPath)native/libTranscriptPlayer.dylib&quot;"/>
   </Target>
 </Project>

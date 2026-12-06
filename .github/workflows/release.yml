@@ -30,6 +30,16 @@ jobs:
           version=$(plutil -extract CFBundleShortVersionString raw desktop/Mac/Info.plist)
           test "v$version" = "$RELEASE_TAG"
           test "$(uname -m)" = arm64
+      - uses: actions/setup-node@v4
+        if: ${{ hashFiles('web/package-lock.json') != '' }}
+        with:
+          node-version: '24'
+      - name: Rebuild and check the React frontend
+        if: ${{ hashFiles('web/package-lock.json') != '' }}
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+          git diff --exit-code -- static/studio.js
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

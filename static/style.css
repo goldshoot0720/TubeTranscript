@@ -268,13 +268,11 @@ select {
 .eye:hover { background: #f2f2f9; color: var(--ink-2); }
 
 .field-foot {
-  display: flex; align-items: center; gap: 9px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
   font-size: 11px;
   color: var(--muted-2);
   min-height: 16px;
 }
-.check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
-.check input { accent-color: var(--accent); width: 12px; height: 12px; cursor: pointer; }
 
 .link-btn {
   border: 0; background: none; padding: 0;

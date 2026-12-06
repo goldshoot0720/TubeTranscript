@@ -24,9 +24,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Verify.IsEnabled = false;
-        Opened += async (_, _) => await ConnectAsync();
+        Opened += async (_, _) => await Task.WhenAll(ConnectAsync(), RestoreCachedKeyAsync());
         Closed += (_, _) => { lifetime.Cancel(); service.Dispose(); };
-        KeyInput.TextChanged += (_, _) => KeyHint.Text = "金鑰只保留在本次開啟的 App 中。";
+        KeyInput.TextChanged += (_, _) => KeyHint.IsVisible = false;
     }
 
     private async Task ConnectAsync()
@@ -134,6 +134,7 @@ public partial class MainWindow : Window
     {
         var key = KeyInput.Text?.Trim() ?? "";
         Verify.IsEnabled = false;
+        KeyHint.IsVisible = true;
         KeyHint.Text = "正在驗證…";
         try
         {

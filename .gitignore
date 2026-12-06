@@ -20,3 +20,6 @@ jobs/
 desktop/bin/
 desktop/obj/
 dist/
+
+# React frontend dependencies
+web/node_modules/

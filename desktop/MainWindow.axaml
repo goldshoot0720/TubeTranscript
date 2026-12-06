@@ -65,7 +65,12 @@
                   <TextBox Name="KeyInput" AutomationProperties.Name="AssemblyAI API Key" PasswordChar="●" Watermark="輸入 API Key"/>
                   <Button Name="Verify" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Stretch" Content="驗證" Click="VerifyClicked"/>
                 </Grid>
-                <TextBlock Name="KeyHint" Classes="muted" FontSize="12" Text="金鑰只保留在本次開啟的 App 中。" TextWrapping="Wrap"/>
+                <StackPanel Name="CacheActions" Orientation="Horizontal" Spacing="8" IsEnabled="False">
+                  <Button Name="RememberKey" Content="永久記住" Click="RememberKeyClicked"/>
+                  <Button Name="ForgetKey" Content="清除已儲存金鑰" Click="ForgetKeyClicked" IsVisible="False"/>
+                </StackPanel>
+                <TextBlock Name="CacheHint" Classes="muted" FontSize="12" Text="可將金鑰儲存在這台 Mac 的鑰匙圈。" TextWrapping="Wrap"/>
+                <TextBlock Name="KeyHint" Classes="muted" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
               </StackPanel>
               <Grid ColumnDefinitions="*,16,*">
                 <StackPanel Spacing="6">

@@ -9,7 +9,7 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
 
 ## macOS 桌面 App
 
-從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載檔名以 `-macos-arm64.zip` 結尾的一般版。解壓縮後，將 `TubeTranscript.app` 拖到桌面，雙擊圖示即可直接進入字幕工作室。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。金鑰只保留在本次開啟的 App 中。
+從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載檔名以 `-macos-arm64.zip` 結尾的一般版。解壓縮後，將 `TubeTranscript.app` 拖到桌面，雙擊圖示即可直接進入字幕工作室。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。如需下次自動帶入，按「永久記住」將金鑰保存在這台 Mac 的鑰匙圈，可隨時按「清除已儲存金鑰」。
 
 在「新增字幕」貼上連結並送出。處理完成後會開啟播放器，可搜尋字幕、點選時間碼，或在上方選擇格式、語言並匯出。遇到 YouTube 錯誤 101 或 150 時，點「選取本機影音」，開啟同一剪輯版本的影片或音訊即可同步字幕。
 
@@ -32,7 +32,7 @@ open dist/TubeTranscript.app
 ./run.sh
 ```
 
-會自動開啟 <http://127.0.0.1:8765>。
+會自動開啟 <http://127.0.0.1:8765>。React 前端已隨專案建置，可直接啟動。若修改了 `web/` 原始碼，請執行 `npm --prefix web ci` 和 `npm --prefix web run build` 更新前端。
 
 第一次使用需要：
 
@@ -46,7 +46,7 @@ brew install yt-dlp ffmpeg
 ## 使用方式
 
 1. 貼上 YouTube 網址（支援 `watch?v=`、`youtu.be`、`/shorts/`、直播存檔）。
-2. 貼上 AssemblyAI API Key（可勾「記住」，只存在瀏覽器 localStorage）。
+2. 貼上 AssemblyAI API Key。按「永久記住」後，同一瀏覽器重開網頁會自動帶入；按「清除已儲存金鑰」即可移除。
 3. 選擇來源語言（自動偵測／英文／日文／韓文）與中文字幕（繁／簡）。
 4. 按「產生字幕」。
 
@@ -65,7 +65,7 @@ brew install yt-dlp ffmpeg
 | 轉錄 | AssemblyAI `/v2/transcript`，取 `words` 詞級時間戳；未指定語言時自動偵測 |
 | 切句 | 先依句末標點切句；過長句子依逗號切成子句，最後才硬切（英 84 字／日 42 字／韓 40 字上限） |
 | 翻譯 | 以**整句**為單位翻譯（避免半句失去上下文），同一句被拆成多個字幕時，依時間比例分配譯文並盡量切在標點 |
-| 隱私 | API Key 只存在瀏覽器與該次請求的記憶體，不寫入伺服器檔案；服務只綁 127.0.0.1 |
+| 隱私 | 網頁版選擇永久記住時，以 Web Crypto 加密後存入該網站的 IndexedDB。桌面版使用 macOS 鑰匙圈。兩端各自保存，伺服器僅在處理請求時使用金鑰。 |
 
 ## 疑難排解
 
@@ -90,7 +90,8 @@ yt-dlp -U
 ```
 app.py          FastAPI 服務：任務管理、yt-dlp、AssemblyAI、匯出
 subtitles.py    切句、整句翻譯與時間分配、SRT/ASS/VTT/TXT 產生
-static/         前端（index.html / style.css / app.js）
+web/            React 元件、播放器與瀏覽器金鑰儲存
+static/         網頁入口、樣式與已建置的 React 前端
 jobs/           每筆結果的 result.json（最近 20 筆）
 run.sh          啟動腳本（自動找 Python 環境）
 ```
