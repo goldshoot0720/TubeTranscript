@@ -1,0 +1,10 @@
+*
+!vercel.json
+!web/
+!web/*.js
+!web/*.jsx
+!web/package*.json
+web/node_modules/
+!static/
+!static/index.html
+!static/style.css

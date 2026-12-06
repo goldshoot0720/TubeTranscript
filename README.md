@@ -34,6 +34,8 @@ open dist/TubeTranscript.app
 
 會自動開啟 <http://127.0.0.1:8765>。React 前端已隨專案建置，可直接啟動。若修改了 `web/` 原始碼，請執行 `npm --prefix web ci` 和 `npm --prefix web run build` 更新前端。
 
+Vercel 上的 React 網頁可先填寫影片網址及語言，再按「帶入本機工作室」。本機服務需先執行 `./run.sh`，並在預設連接埠 8765 監聽。請在本機頁面確認金鑰後按「產生字幕」。Vercel 從專案根目錄讀取 `vercel.json`，建置靜態網頁至 `public/`。
+
 第一次使用需要：
 
 1. 到 [AssemblyAI](https://www.assemblyai.com/dashboard/signup) 註冊，取得 API Key（有免費額度）。

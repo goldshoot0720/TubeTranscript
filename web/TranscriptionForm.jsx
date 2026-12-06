@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { KeyField } from "./KeyField";
 
-export function TranscriptionForm({ busy, onStart }) {
+export function TranscriptionForm({ busy, onStart, onContinueLocal }) {
   const [advanced, setAdvanced] = useState(false);
-  const [url, setUrl] = useState("");
+  const [draft] = useState(() => new URLSearchParams(onContinueLocal ? "" : location.hash.slice(1)));
+  const [url, setUrl] = useState(() => draft.get("video") || "");
   const urlField = useRef(null);
   const keyField = useRef(null);
 
@@ -19,9 +20,14 @@ export function TranscriptionForm({ busy, onStart }) {
     event.preventDefault();
     if (busy) return;
     if (!url.trim()) { urlField.current.focus(); return; }
+    const form = new FormData(event.currentTarget);
+    if (onContinueLocal) {
+      onContinueLocal({video: url.trim(), src_lang: form.get("src_lang"), target_lang: form.get("target_lang")});
+      return;
+    }
     const apiKey = keyField.current.value();
     if (!apiKey) { keyField.current.focus(); return; }
-    onStart({ ...Object.fromEntries(new FormData(event.currentTarget)), url: url.trim(), api_key: apiKey });
+    onStart({ ...Object.fromEntries(form), url: url.trim(), api_key: apiKey });
   }
 
   return (
@@ -50,11 +56,11 @@ export function TranscriptionForm({ busy, onStart }) {
         </div>
 
         <div className="options">
-          <KeyField ref={keyField} />
+          {!onContinueLocal && <KeyField ref={keyField} />}
 
           <div className="field">
             <label htmlFor="srcLang">來源語言</label>
-            <select id="srcLang" name="src_lang">
+            <select id="srcLang" name="src_lang" defaultValue={draft.get("src_lang") || "auto"}>
               <option value="auto">自動偵測</option>
               <option value="en">英文 English</option>
               <option value="ja">日文 日本語</option>
@@ -64,14 +70,14 @@ export function TranscriptionForm({ busy, onStart }) {
 
           <div className="field">
             <label htmlFor="targetLang">中文字幕</label>
-            <select id="targetLang" name="target_lang">
+            <select id="targetLang" name="target_lang" defaultValue={draft.get("target_lang") || "zh-TW"}>
               <option value="zh-TW">繁體中文</option>
               <option value="zh-CN">簡體中文</option>
             </select>
           </div>
         </div>
 
-        <div className="adv">
+        {!onContinueLocal && <div className="adv">
           <button className={advanced ? "adv-toggle open" : "adv-toggle"} id="advToggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} type="button">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 9l6 6 6-6"/></svg>
             進階選項
@@ -90,11 +96,12 @@ export function TranscriptionForm({ busy, onStart }) {
             </div>
             <p className="hint">音訊會轉成 16kHz 單聲道 mp3 上傳，處理完立即刪除。API Key 只用於本次請求，不會寫入伺服器檔案。</p>
           </div>
-        </div>
+        </div>}
         <div className="submit-bar">
-          <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" rel="noopener">取得 AssemblyAI 金鑰 ↗</a>
+          {onContinueLocal ? <span className="hint">在本機確認金鑰後即可開始轉錄。</span> :
+            <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" rel="noopener">取得 AssemblyAI 金鑰 ↗</a>}
           <button className="primary-btn" id="runBtn" type="submit" disabled={busy}>
-            <span className="btn-label">{busy ? "處理中" : "產生字幕"}</span>
+            <span className="btn-label">{onContinueLocal ? "帶入本機工作室" : busy ? "處理中" : "產生字幕"}</span>
             <svg className="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
             <span className="spinner" hidden={!busy}></span>
           </button>

@@ -1,6 +1,5 @@
-export function Header({ reviewing, canResume, onCompose, onResume, onHistory, health, busy }) {
+export function Brand() {
   return (
-    <header className="topbar">
       <div className="brand">
         <div className="logo">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M1 9h3v6H1z M6 5h3v14H6z M11 1h3v22h-3z M16 6h3v12h-3z M21 9h3v6h-3z"/></svg>
@@ -10,6 +9,13 @@ export function Header({ reviewing, canResume, onCompose, onResume, onHistory, h
 
         </div>
       </div>
+  );
+}
+
+export function Header({ reviewing, canResume, onCompose, onResume, onHistory, health, busy }) {
+  return (
+    <header className="topbar">
+      <Brand/>
       <nav className="top-actions" aria-label="工作室導覽">
         <button className="ghost-btn" id="composeBtn" hidden={!reviewing} onClick={onCompose}>新增轉錄</button>
         <button className="ghost-btn" id="resumeBtn" hidden={!canResume} onClick={onResume}>回到播放器</button>

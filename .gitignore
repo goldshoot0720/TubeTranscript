@@ -23,3 +23,8 @@ dist/
 
 # React frontend dependencies
 web/node_modules/
+
+# Vercel deployment
+.vercel/
+/public/
+.env*

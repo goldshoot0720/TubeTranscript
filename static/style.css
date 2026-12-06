@@ -899,6 +899,8 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
 }
 
 .key-field { grid-column: 1 / -1; }
+.hosted-studio { max-width: 780px; }
+.hosted-help { margin-top: 20px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .field > label { color: #35433a; font-size: 13px; }
 .head-text h2 { font-size: 22px; }
 .url-input, .field select, .field input[type=password], .field input[type=text] { border-color: #cdd4c9; border-radius: 8px; }
