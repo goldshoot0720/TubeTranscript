@@ -15,7 +15,20 @@ public partial class ResultWindow : Window
     {
         Save.Click += async (_, _) => await ExportAsync(service, id, title);
         Title = $"{title} — TubeTranscript";
+#if WINDOWS_DESKTOP
+        var playerUri = service.PlayerUrl(id);
+        var player = new NativeWebView();
+        player.NavigationStarted += (_, e) =>
+        {
+            if (e.Request is not { IsAbsoluteUri: true } request || request.Scheme != playerUri.Scheme
+                || request.Host != playerUri.Host || request.Port != playerUri.Port)
+                e.Cancel = true;
+        };
+        player.Source = playerUri;
+        PlayerArea.Content = player;
+#else
         PlayerArea.Content = new MacPlayer(service.PlayerUrl(id));
+#endif
         Closed += (_, _) => lifetime.Cancel();
     }
 

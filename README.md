@@ -7,6 +7,16 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
             → 切句 → 整句翻譯 → 依時間分配 → 播放器 + 字幕檔
 ```
 
+## Windows 桌面 App
+
+從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載 `TubeTranscript.exe`，雙擊後會開啟獨立的字幕工作室視窗。Windows x64 版內含 .NET 與 Python 字幕服務，播放器使用 WebView2。產生字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。
+
+輸入金鑰後按「永久記住」，App 會存入目前使用者的 Windows 認證管理員，下次啟動時自動帶入。按「清除已儲存金鑰」即可移除。
+
+從原始碼建置需要 .NET 10 SDK 及 Python 3.11。執行 `.\desktop\build-windows.ps1` 會建立 `dist\win-x64\TubeTranscript.exe`。若桌面已有 `Vibe Coding` 資料夾，建置完成會自動複製到該處。也可用 `-Destination` 指定現有資料夾，或用 `-SkipCopy` 僅建置。
+
+將更新版本號的 `desktop/Mac/Info.plist` 提交並推送至 `main` 後，GitHub Actions 會建置 Windows 和 macOS 版本，並將兩者發布到同一個 Release。
+
 ## macOS 桌面 App
 
 從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載檔名以 `-macos-arm64.zip` 結尾的一般版。解壓縮後，將 `TubeTranscript.app` 拖到桌面，雙擊圖示即可直接進入字幕工作室。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。如需下次自動帶入，按「永久記住」將金鑰保存在這台 Mac 的鑰匙圈，可隨時按「清除已儲存金鑰」。

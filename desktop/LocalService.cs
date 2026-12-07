@@ -16,7 +16,11 @@ internal sealed class LocalService : IDisposable
 
     public async Task<JsonElement> StartAsync(CancellationToken token)
     {
-        var executable = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../Resources/service/transcript-service"));
+        // The Windows single-file publish extracts both the app assembly and its service.
+        var executable = OperatingSystem.IsWindows()
+            ? Path.Combine(Path.GetDirectoryName(typeof(LocalService).Assembly.Location) ?? AppContext.BaseDirectory,
+                "service", "transcript-service.exe")
+            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../Resources/service/transcript-service"));
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "desktop", "TubeTranscript.csproj")))
             dir = dir.Parent;
@@ -29,13 +33,14 @@ internal sealed class LocalService : IDisposable
         {
             // Source builds run the same entry point as the packaged service.
             if (dir == null) throw new IOException("找不到桌面字幕服務，請重新建置 App。");
-            var venv = Path.Combine(dir.FullName, ".venv", "bin", "python");
-            info.FileName = Environment.GetEnvironmentVariable("PYTHON") ?? (File.Exists(venv) ? venv : "python3");
+            var venv = Path.Combine(dir.FullName, ".venv", OperatingSystem.IsWindows() ? @"Scripts\python.exe" : "bin/python");
+            info.FileName = Environment.GetEnvironmentVariable("PYTHON") ?? (File.Exists(venv) ? venv : OperatingSystem.IsWindows() ? "python" : "python3");
             info.WorkingDirectory = dir.FullName;
             info.ArgumentList.Add(Path.Combine(dir.FullName, "desktop", "service.py"));
             info.Environment["PYTHONPATH"] = dir.FullName;
         }
-        info.Environment["PATH"] = $"{info.Environment["PATH"]}:/opt/homebrew/bin:/usr/local/bin";
+        if (OperatingSystem.IsMacOS())
+            info.Environment["PATH"] = $"{info.Environment["PATH"]}:/opt/homebrew/bin:/usr/local/bin";
         if (dir != null) info.Environment["TUBETRANSCRIPT_IMPORT_JOBS"] = Path.Combine(dir.FullName, "jobs");
         info.Environment.TryAdd("TUBETRANSCRIPT_DATA_DIR",
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TubeTranscript"));

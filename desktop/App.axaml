@@ -4,6 +4,7 @@
   <Application.Styles>
     <FluentTheme/>
     <Style Selector="Window">
+      <Setter Property="Icon" Value="avares://TubeTranscript/Assets/TubeTranscript.png"/>
       <Setter Property="FontFamily" Value="Helvetica Neue, PingFang TC, sans-serif"/>
       <Setter Property="Foreground" Value="#212522"/>
       <Setter Property="Background" Value="#F4F2ED"/>
