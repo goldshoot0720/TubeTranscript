@@ -133,11 +133,13 @@ def _cleanup_old_jobs() -> None:
 
 
 def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # Desktop stdin belongs to the parent-process watcher, never to yt-dlp.
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def fetch_meta(url: str, cookies: str = "") -> dict:
-    cmd = [YTDLP, "--no-playlist", "--no-warnings", "-J"]
+    cmd = [YTDLP, "--encoding", "utf-8", "--no-playlist", "--no-warnings", "-J"]
     if cookies:
         cmd += ["--cookies-from-browser", cookies]
     cmd.append(url)
@@ -184,6 +186,8 @@ def download_audio(job: dict, url: str, workdir: Path, cookies: str = "") -> Pat
     out_tpl = str(workdir / "audio.%(ext)s")
     cmd = [
         YTDLP,
+        "--encoding",
+        "utf-8",
         "--no-playlist",
         "--newline",
         "--no-warnings",
@@ -205,7 +209,8 @@ def download_audio(job: dict, url: str, workdir: Path, cookies: str = "") -> Pat
     cmd.append(url)
 
     proc = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="utf-8", errors="replace", bufsize=1
     )
     started = time.time()
     tail: list[str] = []
