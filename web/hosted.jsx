@@ -134,9 +134,10 @@ function HostedStudio() {
           </details>
           <div className="online-submit"><button id="runBtn" className="primary-btn" disabled={!loaded || busy}>{busy ? "處理中…" : "產生雙語字幕"} <span aria-hidden="true">→</span></button>
             <span className="hint">語音辨識依你的 AssemblyAI 方案計費。</span></div>
+          {error && <div className="error-box" role="alert">{error}</div>}
+          {status && <p role="status">{status}</p>}
         </form></div></>}
-      {error && <div className="error-box" role="alert">{error}</div>}
-      {status && <p role="status">{status}</p>}
+      {result && status && <p role="status">{status}</p>}
       {result && <Review data={result.data} visible={true} captions={captions} setCaptions={setCaptions} online={online}/>}
     </main>
   </>;

@@ -103,7 +103,8 @@ export function attachPlayer(root, data, initialMedia) {
     video.onerror = () => {
       if (generation !== state.playerGeneration) return;
       state.playerReady = false;
-      playerMessage("無法播放這個檔案，請選擇相同版本的 MP4 或其他支援格式。");
+      playerMessage(initialMedia ? "此瀏覽器無法播放來源影片，可在下方匯出字幕檔。"
+        : "無法播放這個檔案，請選擇相同版本的 MP4 或其他支援格式。");
     };
     state.player = {
       getCurrentTime: () => video.currentTime,

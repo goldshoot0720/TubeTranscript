@@ -155,7 +155,7 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
               </div>
               <div className="stage-msg" id="stageMsg" hidden>
                 <div className="recovery"><p id="playerMessage" role="status" aria-live="polite"></p>
-                  <button id="chooseFallback" onClick={chooseFile} type="button">選取本機影音</button>
+                  {!online && <button id="chooseFallback" onClick={chooseFile} type="button">選取本機影音</button>}
                   <a id="watchOriginal" target="_blank" rel="noopener" hidden>在 YouTube 開啟</a>
                 </div>
               </div>
