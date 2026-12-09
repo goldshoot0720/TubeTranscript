@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
@@ -23,6 +24,12 @@ public partial class ResultWindow : Window
             if (e.Request is not { IsAbsoluteUri: true } request || request.Scheme != playerUri.Scheme
                 || request.Host != playerUri.Host || request.Port != playerUri.Port)
                 e.Cancel = true;
+            else if (request.AbsolutePath.StartsWith("/api/video-exports/", StringComparison.Ordinal))
+            {
+                e.Cancel = true;
+                try { Process.Start(new ProcessStartInfo(request.AbsoluteUri) { UseShellExecute = true }); }
+                catch (Exception ex) { ExportStatus.Text = ex.Message; ExportStatus.IsVisible = true; }
+            }
         };
         player.Source = playerUri;
         PlayerArea.Content = player;

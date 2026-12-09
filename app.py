@@ -8,25 +8,29 @@ API Key 只存在本次請求的記憶體中，不寫入磁碟。
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import requests
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 import subtitles as subs
+from video_export import VideoExportError, render_video
 
 BASE = Path(__file__).resolve().parent
 JOBS_DIR = Path(os.environ.get("TUBETRANSCRIPT_DATA_DIR", BASE)) / "jobs"
@@ -41,6 +45,8 @@ PORT = int(os.environ.get("PORT", "8765"))
 STEP_NAMES = ["解析影片", "下載音訊", "上傳音訊", "語音辨識", "切分字幕", "翻譯字幕"]
 MAX_JOBS = 20
 _job_sem = threading.Semaphore(2)
+_video_slot = threading.BoundedSemaphore(1)
+_ready_videos: dict[str, tuple[tempfile.TemporaryDirectory, str]] = {}
 
 app = FastAPI(title="TubeTranscript")
 
@@ -607,9 +613,7 @@ def export(job_id: str, fmt: str = "srt", mode: str = "both"):
     data = json.loads(path.read_text("utf-8"))
     fn, ext, media = subs.EXPORTERS[fmt]
     content = fn(data["cues"], mode)
-    safe = re.sub(r'[\\/:*?"<>|\n\r\t]+', "_", data["video"].get("title", "subtitle")).strip()[:70]
-    suffix = {"both": "雙語", "orig": "原文", "trans": "譯文"}[mode]
-    filename = f"{safe or 'subtitle'}_{suffix}.{ext}"
+    filename = _export_filename(data, mode, ext)
     tmp = _job_path(job_id) / f"export_{fmt}_{mode}.{ext}"
     tmp.write_text(content, "utf-8")
     return FileResponse(
@@ -618,6 +622,71 @@ def export(job_id: str, fmt: str = "srt", mode: str = "both"):
         filename=filename,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{requests.utils.quote(filename)}"},
     )
+
+
+def _export_filename(data: dict, mode: str, ext: str) -> str:
+    safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", data["video"].get("title") or "").strip()[:70]
+    suffix = {"both": "雙語", "orig": "原文", "trans": "譯文"}[mode]
+    return f"{safe or 'subtitle'}_{suffix}.{ext}"
+
+
+@app.post("/api/jobs/{job_id}/video-export")
+async def prepare_video(job_id: str, request: Request, source: Literal["local", "youtube"],
+                        mode: Literal["both", "orig", "trans"] = "both",
+                        size: float = Query(1, ge=0.82, le=1.24),
+                        offset_ms: int = Query(0, ge=-1500, le=1500)):
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "請從字幕校閱畫面匯出影片。")
+    path = _job_path(job_id) / "result.json"
+    if not re.fullmatch(r"[a-f0-9]{12}", job_id) or not path.is_file():
+        raise HTTPException(404, "找不到已完成的字幕。")
+    data = json.loads(path.read_text("utf-8"))
+    filename = _export_filename(data, mode, "mp4")
+    if not _video_slot.acquire(blocking=False):
+        raise HTTPException(429, "另一部影片正在匯出，請稍後再試。")
+    try:
+        directory = tempfile.TemporaryDirectory(prefix="TubeTranscript-")
+        try:
+            output = Path(directory.name) / "video.mp4"
+            with tempfile.TemporaryDirectory(dir=directory.name) as work:
+                folder = Path(work)
+                local = None
+                if source == "local":
+                    local = folder / "input.media"
+                    with local.open("wb") as media:
+                        async for chunk in request.stream():
+                            await run_in_threadpool(media.write, chunk)
+                    if not local.stat().st_size:
+                        raise HTTPException(400, "選取的影片檔是空的。")
+                await run_in_threadpool(render_video, data, local, folder, output, mode, size, offset_ms)
+            token = uuid.uuid4().hex
+            _ready_videos[token] = (directory, filename)
+            asyncio.get_running_loop().call_later(1800, _ready_videos.pop, token, None)
+            return {"url": f"/api/video-exports/{token}", "filename": filename}
+        except BaseException:
+            directory.cleanup()
+            raise
+    except VideoExportError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "無法寫入暫存影片，請確認可用磁碟空間。") from exc
+    finally:
+        _video_slot.release()
+
+
+class VideoDownload(FileResponse):
+    def __init__(self, directory: tempfile.TemporaryDirectory, filename: str):
+        # Keep the file alive if the download link expires during a transfer.
+        self.directory = directory
+        super().__init__(Path(directory.name) / "video.mp4", filename=filename, media_type="video/mp4")
+
+
+@app.get("/api/video-exports/{token}")
+async def download_video(token: str):
+    video = _ready_videos.get(token)
+    if video is None:
+        raise HTTPException(404, "下載連結已失效，請重新匯出影片。")
+    return VideoDownload(*video)
 
 
 @app.get("/api/health")

@@ -888,6 +888,9 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
 .has-result .cue .t { color: #202923; }
 .has-result .cue:focus-visible { outline: 2px solid #37654c; outline-offset: -2px; }
 .desktop-player .export { padding: 3px 0; border: 0; background: none; box-shadow: none; }
+.export.video-export { justify-content: flex-start; font-size: 13px; }
+.video-export .video-source { color: var(--muted); overflow-wrap: anywhere; }
+.video-export .error-box { flex-basis: 100%; margin: 0; }
 @media (max-width: 760px) {
   .desktop-player main { padding-inline: 12px; }
   .has-result .workspace { grid-template-columns: 1fr; }

@@ -1,6 +1,41 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fmtTime } from "./api";
+import { api, fmtTime } from "./api";
 import { attachPlayer } from "./player";
+
+function VideoExport({ jobId, file, mode, size, offset }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(null);
+  const query = new URLSearchParams({source: file ? "local" : "youtube", mode, size,
+    offset_ms: Math.round(offset * 1000)}).toString();
+  const download = ready?.query === query && ready.file === file ? ready.result : null;
+
+  async function prepare() {
+    setBusy(true);
+    setReady(null);
+    setError("");
+    try {
+      const result = await api(`/api/jobs/${jobId}/video-export?${query}`, {
+        method: "POST", headers: {"content-type": "application/octet-stream"}, body: file
+      });
+      setReady({result, query, file});
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="export video-export">
+    <button className="export-btn primary" type="button" disabled={busy} onClick={prepare}>
+      {busy ? "正在匯出 MP4…" : "匯出含字幕影片"}
+    </button>
+    <span className="video-source">{file ? `來源：${file.name}` : "來源：YouTube"}</span>
+    <span role="status">{busy ? "正在準備影片並燒錄字幕，請保持視窗開啟。" : download &&
+      <a href={download.url}>儲存 MP4（30 分鐘內有效）</a>}</span>
+    {error && <div className="error-box" role="alert">{error}</div>}
+  </div>;
+}
 
 export function Review({ data, jobId, visible, captions, setCaptions }) {
   const root = useRef(null);
@@ -13,6 +48,7 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
   const setOffset = offset => setCaptions(previous => ({...previous, offset}));
   const [search, setSearch] = useState("");
   const [copied, setCopied] = useState(false);
+  const [localFile, setLocalFile] = useState(null);
   const video = data.video;
   const lang = data.lang.detected?.split("_")[0] || "";
   const names = {en:"英文", ja:"日文", zh:"中文", ko:"韓文", es:"西班牙文", fr:"法文", de:"德文"};
@@ -33,7 +69,10 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
   const chooseFile = () => fileInput.current.click();
   function openFile(e) {
     const file = e.target.files[0];
-    if (file) player.current.openLocalMedia(file);
+    if (file) {
+      setLocalFile(file);
+      player.current.openLocalMedia(file);
+    }
     e.target.value = "";
   }
   function download(e) {
@@ -126,6 +165,7 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
               </div>
               <button className="ghost-btn copy-btn" id="copyAll" onClick={copyAll}>{copied ? "已複製" : "複製全文"}</button>
             </div>
+            <VideoExport jobId={jobId} file={localFile} mode={mode} size={size} offset={offset}/>
           </div>
 
           <aside className="side">

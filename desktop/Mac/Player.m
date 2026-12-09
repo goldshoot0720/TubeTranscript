@@ -23,7 +23,15 @@
     NSURL *url = action.request.URL;
     if (action.targetFrame && !action.targetFrame.isMainFrame) { decision(WKNavigationActionPolicyAllow); return; }
     if ([url.scheme isEqual:self.serviceURL.scheme] && [url.host isEqual:self.serviceURL.host] &&
-        [url.port isEqual:self.serviceURL.port]) { decision(WKNavigationActionPolicyAllow); return; }
+        [url.port isEqual:self.serviceURL.port]) {
+        if (action.navigationType == WKNavigationTypeLinkActivated && [url.path hasPrefix:@"/api/video-exports/"]) {
+            [[NSWorkspace sharedWorkspace] openURL:url];
+            decision(WKNavigationActionPolicyCancel);
+        } else {
+            decision(WKNavigationActionPolicyAllow);
+        }
+        return;
+    }
     if (action.navigationType == WKNavigationTypeLinkActivated && [url.scheme isEqual:@"https"])
         [[NSWorkspace sharedWorkspace] openURL:url];
     decision(WKNavigationActionPolicyCancel);
