@@ -52,8 +52,21 @@ class handler(BaseHTTPRequestHandler):
                 media = folder / "media.mp4"
                 if not info or not media.is_file() or not 0 < media.stat().st_size <= byte_limit:
                     return self.error_message(422, "影片無法下載或超過線上暫存容量。")
-            except (yt_dlp.utils.DownloadError, OSError):
-                return self.error_message(422, "YouTube 未提供這支影片給線上工作室。尚未送出 AssemblyAI 轉錄。")
+            except yt_dlp.utils.DownloadError as exc:
+                detail = str(exc).lower()
+                if "confirm" in detail and ("sign in" in detail or "bot" in detail):
+                    reason = "YouTube 要求登入驗證，拒絕線上伺服器取得這支影片。"
+                elif "403" in detail:
+                    reason = "YouTube 拒絕線上伺服器下載這支影片（HTTP 403）。"
+                elif "requested format" in detail:
+                    reason = "YouTube 未提供線上工作室可下載的 MP4 格式。"
+                elif "private video" in detail or "unavailable" in detail:
+                    reason = "這支 YouTube 影片未公開或已下架。"
+                else:
+                    reason = "線上工作室目前無法從 YouTube 取得這支影片。"
+                return self.error_message(422, reason + "尚未送出 AssemblyAI 轉錄。")
+            except OSError:
+                return self.error_message(503, "線上取片暫存服務無法使用，請稍後再試。")
             self.send_response(200)
             self.send_header("Content-Type", "video/mp4")
             self.send_header("Content-Length", str(media.stat().st_size))
