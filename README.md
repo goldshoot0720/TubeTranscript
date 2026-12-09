@@ -44,7 +44,7 @@ open dist/TubeTranscript.app
 
 會自動開啟 <http://127.0.0.1:8765>。React 前端已隨專案建置，可直接啟動。若修改了 `web/` 原始碼，請執行 `npm --prefix web ci` 和 `npm --prefix web run build` 更新前端。
 
-[TubeTranscript 線上工作室](https://tube-transcript-tau.vercel.app/) 可獨立使用。在「線上服務金鑰」填入自己的 Apify 和 AssemblyAI 金鑰，可選擇加密保存在目前瀏覽器。之後貼上 YouTube 網址即可。瀏覽器向 [Apify 的影片下載服務](https://apify.com/johnvc/youtube-download-api) 取得影片，再交給 AssemblyAI 轉錄。這兩項服務依帳戶方案計費。Vercel 函式處理字幕切句、翻譯及字幕檔格式。校閱和 MP4 合成在瀏覽器執行；合成需要支援 WebCodecs 的瀏覽器。支援檔案選擇器的瀏覽器能指定輸出資料夾，其他瀏覽器使用下載設定。
+[TubeTranscript 線上工作室](https://tube-transcript-tau.vercel.app/) 可獨立使用。在「AssemblyAI 語音辨識」填入你的金鑰，可選擇加密保存在目前瀏覽器。貼上公開 YouTube 網址後，Vercel 使用開源 yt-dlp 和 FFmpeg 取得來源影片，瀏覽器再送往 AssemblyAI 轉錄。若 YouTube 拒絕雲端讀取，頁面會在提交轉錄前顯示原因。語音辨識依你的 AssemblyAI 方案計費。校閱和 MP4 合成在瀏覽器執行；合成需要支援 WebCodecs 的瀏覽器。支援檔案選擇器的瀏覽器能指定輸出資料夾，其他瀏覽器使用下載設定。
 
 第一次使用需要：
 

@@ -2,13 +2,17 @@
 !vercel.json
 !api/
 !api/online.py
+!api/media.py
+!api/requirements.txt
 !subtitles.py
 !web/
 !web/*.js
 !web/*.mjs
+!web/*.css
 !web/*.jsx
 !web/package*.json
 web/node_modules/
 !static/
 !static/index.html
 !static/style.css
+!static/earthrise.webp

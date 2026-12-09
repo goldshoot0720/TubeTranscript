@@ -1,6 +1,5 @@
 import { api } from "./api";
 
-const apify = "https://api.apify.com/v2";
 const assembly = "https://api.assemblyai.com/v2";
 
 export function youtubeId(text) {
@@ -34,42 +33,25 @@ function readJob(key) {
   try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; }
 }
 
-export async function transcribeOnline({id, source, target, apifyKey, assemblyKey}, status) {
+export async function transcribeOnline({id, source, target, assemblyKey}, status) {
   const key = "tt.online." + id;
   const job = readJob(key);
   const save = () => sessionStorage.setItem(key, JSON.stringify(job));
-  const actorHeaders = {Authorization: "Bearer " + apifyKey};
   const speechHeaders = {authorization: assemblyKey};
   const jsonHeaders = {"content-type": "application/json"};
 
   status("正在確認轉錄服務金鑰…");
   await jsonRequest(assembly + "/transcript?limit=1", speechHeaders);
   status("正在取得 YouTube 影片…");
-  if (!job.run) {
-    const reply = await jsonRequest(apify + "/acts/johnvc~youtube-download-api/runs",
-      {...actorHeaders, ...jsonHeaders}, JSON.stringify({videoUrls:["https://www.youtube.com/watch?v=" + id],
-        format:"video", quality:"720p", videoCodec:"h264", storageProvider:"apify"}));
-    job.run = reply.data.id;
-    save();
-  }
-  const run = await poll(async () => (await jsonRequest(apify + "/actor-runs/" + job.run, actorHeaders)).data,
-    r => ["SUCCEEDED","FAILED","TIMED-OUT","ABORTED"].includes(r.status));
-  if (run.status !== "SUCCEEDED") {
-    delete job.run; save();
-    throw new Error("Apify 未能取得這支影片（" + run.status + "）。");
-  }
-  const [row] = await jsonRequest(apify + "/datasets/" + run.defaultDatasetId + "/items?limit=1", actorHeaders);
-  if (!row?.fileKey) {
-    delete job.run; save();
-    throw new Error(row?.error || row?.message || "這支影片沒有可供下載的影像。");
-  }
-  const mediaUrl = apify + "/key-value-stores/" + run.defaultKeyValueStoreId + "/records/" + encodeURIComponent(row.fileKey);
-  const response = await fetch(mediaUrl, {headers:actorHeaders});
+  const response = await fetch("/api/media?id=" + encodeURIComponent(id));
   if (!response.ok) {
-    if (response.status === 404) { delete job.run; save(); }
-    throw new Error("Apify 影片檔讀取失敗（" + response.status + "）。");
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(detail.detail || "線上讀取影片失敗（" + response.status + "）。尚未送出轉錄。");
   }
+  if (!response.headers.get("content-type")?.startsWith("video/")) throw new Error("線上服務未回傳影片。");
   const media = await response.blob();
+  const title = decodeURIComponent(response.headers.get("X-Video-Title") || id);
+  const uploader = decodeURIComponent(response.headers.get("X-Video-Channel") || "");
   const field = "transcript_" + source;
   if (!job[field]) {
     status("正在將影片送至 AssemblyAI…");
@@ -102,7 +84,7 @@ export async function transcribeOnline({id, source, target, apifyKey, assemblyKe
     cues.push(...batch.cues);
     i = end;
   }
-  const duration = transcript.audio_duration || row.durationSeconds;
-  return {media, data:{video:{id,title:row.title || id,duration,uploader:row.channelName || ""},
+  const duration = transcript.audio_duration || words[words.length-1].e / 1000;
+  return {media, data:{video:{id,title,duration,uploader},
     lang:{detected:language,target},cues,stats:{cues:cues.length,translated:cues.filter(c=>c.trans).length}}};
 }

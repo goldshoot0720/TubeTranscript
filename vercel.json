@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "functions": {
-    "api/online.py": { "includeFiles": "subtitles.py", "maxDuration": 60 }
+    "api/online.py": { "includeFiles": "subtitles.py", "maxDuration": 60 },
+    "api/media.py": { "maxDuration": 300 }
   },
   "installCommand": "npm --prefix web ci",
   "buildCommand": "npm --prefix web run build:vercel",
