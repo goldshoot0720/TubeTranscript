@@ -86,6 +86,9 @@ internal sealed class LocalService : IDisposable
     public Task<byte[]> ExportAsync(string id, string format, string mode, CancellationToken token) =>
         client.GetByteArrayAsync($"api/jobs/{Uri.EscapeDataString(id)}/export?fmt={format}&mode={mode}", token);
 
+    public Task<HttpResponseMessage> OpenVideoAsync(Guid exportId, CancellationToken token) =>
+        client.GetAsync($"api/video-exports/{exportId:N}", HttpCompletionOption.ResponseHeadersRead, token);
+
     public void Dispose()
     {
         client.Dispose();

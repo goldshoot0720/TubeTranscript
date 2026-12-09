@@ -55,7 +55,7 @@ def render_video(data: dict, source: Path | None, folder: Path, output: Path,
         video_id = data["video"].get("id") or ""
         if not re.fullmatch(r"[\w-]{11}", video_id, flags=re.ASCII):
             raise VideoExportError("此紀錄缺少 YouTube 影片 ID，請先選取相同版本的本機影片。")
-        _run(["yt-dlp", "--ignore-config", "--no-playlist", "--no-progress", "--no-warnings",
+        _run(["yt-dlp", "--ignore-config", "--no-playlist", "--no-progress", "--no-warnings", "--check-formats",
               "-f", "bv*+ba/b/bv", "--merge-output-format", "mkv", "-o", "source.%(ext)s",
               "--", f"https://www.youtube.com/watch?v={video_id}"],
              folder, 3600, "下載來源影片（也可選取本機影片）")

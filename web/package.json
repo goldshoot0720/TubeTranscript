@@ -4,9 +4,10 @@
   "type": "module",
   "scripts": {
     "build": "esbuild main.jsx --bundle --minify --jsx=automatic --charset=utf8 --legal-comments=eof --outfile=../static/studio.js",
-    "build:vercel": "esbuild hosted.jsx --bundle --minify --jsx=automatic --charset=utf8 --legal-comments=eof --outfile=../public/static/studio.js && cp ../static/index.html ../public/index.html && cp ../static/style.css ../public/static/style.css"
+    "build:vercel": "node build-hosted.mjs"
   },
   "dependencies": {
+    "mediabunny": "1.66.5",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

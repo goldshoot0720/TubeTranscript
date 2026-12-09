@@ -1,7 +1,11 @@
 *
 !vercel.json
+!api/
+!api/online.py
+!subtitles.py
 !web/
 !web/*.js
+!web/*.mjs
 !web/*.jsx
 !web/package*.json
 web/node_modules/
