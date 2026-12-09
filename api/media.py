@@ -41,8 +41,9 @@ class handler(BaseHTTPRequestHandler):
                 "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True,
                 "socket_timeout": 12, "retries": 1, "extractor_retries": 1, "cachedir": False,
                 "format": "bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4][height<=720]",
-                "check_formats": True, "merge_output_format": "mp4", "match_filter": limit,
+                "check_formats": "selected", "merge_output_format": "mp4", "match_filter": limit,
                 "max_filesize": byte_limit, "ffmpeg_location": str(ffmpeg),
+                "paths": {"home": temp, "temp": temp},
                 "outtmpl": str(folder / "media.%(ext)s"),
             }
             try:
