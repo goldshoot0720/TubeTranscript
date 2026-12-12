@@ -30,10 +30,14 @@ function Guide() {
   </>;
 }
 
-export function Header({ page, onNavigate, canResume, health, busy, hosted }) {
+export function Brand() {
+  return <div className="brand"><span className="logo"><Icon name="wave" size={23}/></span>TubeTranscript</div>;
+}
+
+export function Header({ page, onNavigate, canResume, health, busy, hosted, onReturnOnline }) {
   return <header className="topbar">
     <div className="top-inner">
-      <div className="brand"><span className="logo"><Icon name="wave" size={23}/></span>TubeTranscript</div>
+      <Brand/>
       {!hosted && <nav aria-label="工作室導覽">
         <button type="button" id="composeBtn" aria-current={page === "compose" ? "page" : undefined} onClick={() => onNavigate("compose")}>
           <Icon name="studio"/><span>字幕工作室</span>
@@ -48,6 +52,7 @@ export function Header({ page, onNavigate, canResume, health, busy, hosted }) {
       <div className="top-actions">
         {health && <span className={"health " + health.kind} role="status" id="envPill">{health.text}</span>}
         <Guide/>
+        {onReturnOnline && <button type="button" className="ghost-btn" onClick={onReturnOnline}>返回線上版</button>}
         {hosted && <a href={localStudio} className="ghost-btn">開啟本機版 <Icon name="external" size={16}/></a>}
       </div>
     </div>

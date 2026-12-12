@@ -7,12 +7,12 @@ import { startupGuide } from "./Header";
 const sources = {auto:"自動偵測", en:"英文 English", ja:"日文 日本語", ko:"韓文 한국어"};
 const targets = {"zh-TW":"繁體中文", "zh-CN":"簡體中文"};
 
-function Language({ id, name, label, icon, choices, value, onChange }) {
+function Language({ id, name, label, icon, choices, value, onChange, disabled }) {
   return <div className="field">
     <label htmlFor={id}>{label}</label>
     <div className="select-wrap">
       <Icon name={icon}/>
-      <select id={id} name={name} value={value} onChange={e => onChange(e.target.value)}>
+      <select disabled={disabled} id={id} name={name} value={value} onChange={e => onChange(e.target.value)}>
         {Object.entries(choices).map(([value, text]) => <option value={value} key={value}>{text}</option>)}
       </select>
       <Icon name="down" size={16}/>
@@ -20,15 +20,9 @@ function Language({ id, name, label, icon, choices, value, onChange }) {
   </div>;
 }
 
-export function TranscriptionForm({ busy, onStart, onContinueLocal, active = true }) {
-  const [advanced, setAdvanced] = useState(false);
-  const [draft] = useState(() => new URLSearchParams(onContinueLocal ? "" : location.hash.slice(1)));
-  const [url, setUrl] = useState(() => draft.get("video") || "");
-  const [source, setSource] = useState(() => Object.hasOwn(sources, draft.get("src_lang")) ? draft.get("src_lang") : "auto");
-  const [target, setTarget] = useState(() => Object.hasOwn(targets, draft.get("target_lang")) ? draft.get("target_lang") : "zh-TW");
+export function VideoFields({ url, setUrl, source, setSource, target, setTarget, busy }) {
   const [pasteHint, setPasteHint] = useState("");
   const urlField = useRef(null);
-  const keyField = useRef(null);
 
   function changeUrl(value) {
     setUrl(value);
@@ -42,8 +36,37 @@ export function TranscriptionForm({ busy, onStart, onContinueLocal, active = tru
       if (text.trim()) changeUrl(text.trim());
       else setPasteHint("剪貼簿沒有文字，請貼上影片網址。");
     } catch { setPasteHint("無法讀取剪貼簿，請在網址欄直接貼上。"); }
-    urlField.current.focus();
+    urlField.current?.focus();
   }
+
+  return <>
+      <div className="field">
+        <label htmlFor="url">YouTube 影片網址</label>
+        <div className="input-wrap url-input">
+          <Icon name="youtube" size={22}/>
+          <input ref={urlField} id="url" name="url" value={url} onChange={e => changeUrl(e.target.value)} type="url" disabled={busy} required
+            spellCheck="false" autoComplete="off" placeholder="貼上 YouTube 影片連結" />
+          <button className="icon-btn" id="clearUrl" type="button" hidden={!url} disabled={busy} onClick={() => { changeUrl(""); urlField.current.focus(); }} aria-label="清除網址"><Icon name="close" size={16}/></button>
+          <button className="paste-btn" id="pasteBtn" disabled={busy} onClick={paste} type="button"><Icon name="paste" size={15}/>貼上</button>
+        </div>
+        {pasteHint && <p role="status" className="hint">{pasteHint}</p>}
+      </div>
+
+      <div className="languages">
+        <Language disabled={busy} id="srcLang" name="src_lang" label="來源語言" icon="globe" choices={sources} value={source} onChange={setSource}/>
+        <Icon name="arrow"/>
+        <Language disabled={busy} id="targetLang" name="target_lang" label="中文字幕" icon="translate" choices={targets} value={target} onChange={setTarget}/>
+      </div>
+  </>;
+}
+
+export function TranscriptionForm({ busy, onStart, onContinueLocal, initialDraft, active = true }) {
+  const [advanced, setAdvanced] = useState(false);
+  const [draft] = useState(() => new URLSearchParams(initialDraft ?? location.hash.slice(1)));
+  const [url, setUrl] = useState(() => draft.get("video") || "");
+  const [source, setSource] = useState(() => Object.hasOwn(sources, draft.get("src_lang")) ? draft.get("src_lang") : "auto");
+  const [target, setTarget] = useState(() => Object.hasOwn(targets, draft.get("target_lang")) ? draft.get("target_lang") : "zh-TW");
+  const keyField = useRef(null);
 
   function submit(event) {
     event.preventDefault();
@@ -52,8 +75,9 @@ export function TranscriptionForm({ busy, onStart, onContinueLocal, active = tru
     let parsed;
     try { parsed = new URL(video); } catch { /* Show the same hint for invalid URLs and unsupported hosts. */ }
     if (!parsed || !/^https?:$/.test(parsed.protocol) || !/(^|\.)(youtube\.com|youtu\.be)$/.test(parsed.hostname)) {
-      urlField.current.setCustomValidity("請輸入完整的 YouTube 影片網址。");
-      urlField.current.reportValidity();
+      const field = event.currentTarget.elements.url;
+      field.setCustomValidity("請輸入完整的 YouTube 影片網址。");
+      field.reportValidity();
       return;
     }
     const languages = {src_lang:source, target_lang:target};
@@ -75,23 +99,8 @@ export function TranscriptionForm({ busy, onStart, onContinueLocal, active = tru
         </button>}
       </div>
 
-      <div className="field">
-        <label htmlFor="url">YouTube 影片網址</label>
-        <div className="input-wrap url-input">
-          <Icon name="youtube" size={22}/>
-          <input ref={urlField} id="url" name="url" value={url} onChange={e => changeUrl(e.target.value)} type="url" required
-            spellCheck="false" autoComplete="off" placeholder="貼上 YouTube 影片連結" />
-          <button className="icon-btn" id="clearUrl" type="button" hidden={!url} onClick={() => { changeUrl(""); urlField.current.focus(); }} aria-label="清除網址"><Icon name="close" size={16}/></button>
-          <button className="paste-btn" id="pasteBtn" onClick={paste} type="button"><Icon name="paste" size={15}/>貼上</button>
-        </div>
-        {pasteHint && <p role="status" className="hint">{pasteHint}</p>}
-      </div>
-
-      <div className="languages">
-        <Language id="srcLang" name="src_lang" label="來源語言" icon="globe" choices={sources} value={source} onChange={setSource}/>
-        <Icon name="arrow"/>
-        <Language id="targetLang" name="target_lang" label="中文字幕" icon="translate" choices={targets} value={target} onChange={setTarget}/>
-      </div>
+      <VideoFields url={url} setUrl={setUrl} source={source} setSource={setSource}
+        target={target} setTarget={setTarget} busy={busy}/>
 
       {onContinueLocal ? <div className="local-help">
         <Icon name="monitor" size={20}/>

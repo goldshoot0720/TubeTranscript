@@ -12,6 +12,7 @@
   <Application.Styles>
     <FluentTheme/>
     <Style Selector="Window">
+      <Setter Property="Icon" Value="avares://TubeTranscript/Assets/TubeTranscript.png"/>
       <Setter Property="FontFamily" Value="Helvetica Neue, PingFang TC, sans-serif"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="Background" Value="#F6F8FC"/>

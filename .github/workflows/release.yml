@@ -1,7 +1,9 @@
-name: Publish macOS release
+name: Publish desktop release
 
 on:
   push:
+    branches: [main]
+    paths: ['desktop/Mac/Info.plist']
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
@@ -11,31 +13,40 @@ on:
         type: string
 
 permissions:
-  contents: write
-
-concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  contents: read
 
 jobs:
-  release:
-    runs-on: macos-15
-    env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
-      - name: Check tag and architecture
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+      - id: version
+        env:
+          EXPECTED_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
         run: |
-          version=$(plutil -extract CFBundleShortVersionString raw desktop/Mac/Info.plist)
-          test "v$version" = "$RELEASE_TAG"
-          test "$(uname -m)" = arm64
+          version=$(python -c 'import plistlib; print(plistlib.load(open("desktop/Mac/Info.plist","rb"))["CFBundleShortVersionString"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          [[ -z "$EXPECTED_TAG" || "$EXPECTED_TAG" == "$tag" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: actions/setup-node@v4
-        if: ${{ hashFiles('web/package-lock.json') != '' }}
         with:
           node-version: '24'
       - name: Rebuild and check the React frontend
-        if: ${{ hashFiles('web/package-lock.json') != '' }}
         run: |
           npm --prefix web ci
           npm --prefix web run build
@@ -46,17 +57,68 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Build and verify both packages
+      - name: Build and verify both Mac packages
         run: |
+          test "$(uname -m)" = arm64
           ./desktop/package-macos.sh
           for zip in dist/*.zip; do unzip -tq "$zip"; done
           ditto -x -k dist/*-standalone.zip "$RUNNER_TEMP/standalone"
           test -x "$RUNNER_TEMP/standalone/TubeTranscript"
           codesign --verify "$RUNNER_TEMP/standalone/TubeTranscript"
-      - name: Publish app and standalone executable
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: ./desktop/build-windows.ps1 -SkipCopy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/win-x64/TubeTranscript.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [version, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.version.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Publish verified build artifacts
         run: |
-          gh release create "$RELEASE_TAG" dist/*.zip \
-            --verify-tag --title "TubeTranscript ${RELEASE_TAG#v}" \
-            --generate-notes --notes-file desktop/Mac/release-install.md
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-list -n 1 "$TAG")" = "$SHA"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --target "$SHA" --title "TubeTranscript ${TAG#v}" --generate-notes --notes-file desktop/Mac/release-install.md
+          fi

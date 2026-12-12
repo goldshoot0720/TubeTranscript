@@ -510,8 +510,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Dual,PingFang TC,58,&H004DD8FF,&H000000FF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3.4,1.8,2,80,80,72,1
-Style: Orig,PingFang TC,40,&H00C9EFFF,&H000000FF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,3,1.4,2,80,80,72,1
+Style: Dual,PingFang TC,{translated_size},&H004DD8FF,&H000000FF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3.4,1.8,2,80,80,72,1
+Style: Orig,PingFang TC,{original_size},&H00C9EFFF,&H000000FF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,3,1.4,2,80,80,72,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -522,7 +522,7 @@ def _ass_escape(text: str) -> str:
     return text.replace("\\", "＼").replace("{", "（").replace("}", "）").replace("\n", " ")
 
 
-def to_ass(cues: Iterable[dict], mode: str = "both") -> str:
+def to_ass(cues: Iterable[dict], mode: str = "both", *, size: float = 1) -> str:
     rows = []
     for c in cues:
         orig = _ass_escape((c.get("orig") or "").strip())
@@ -538,7 +538,8 @@ def to_ass(cues: Iterable[dict], mode: str = "both") -> str:
         rows.append(
             f"Dialogue: 0,{_ts(c['start'], 'ass')},{_ts(c['end'], 'ass')},Dual,,0,0,0,,{body}"
         )
-    return ASS_HEADER + "\n".join(rows) + "\n"
+    header = ASS_HEADER.format(translated_size=round(58 * size), original_size=round(40 * size))
+    return header + "\n".join(rows) + "\n"
 
 
 def to_txt(cues: Iterable[dict], mode: str = "both") -> str:

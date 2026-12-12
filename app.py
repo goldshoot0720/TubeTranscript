@@ -8,6 +8,8 @@ API Key 只存在本次請求的記憶體中，不寫入磁碟。
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import os
 import re
@@ -18,17 +20,19 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
-from urllib.parse import quote
+from typing import Any, Literal
+from urllib.parse import parse_qs, quote, urlsplit
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 import subtitles as subs
 from assemblyai_client import AssemblyAI, AssemblyAIError
+from video_export import VideoExportError, render_video
 
 BASE = Path(__file__).resolve().parent
 JOBS_DIR = Path(os.environ.get("TUBETRANSCRIPT_DATA_DIR", BASE)) / "jobs"
@@ -40,7 +44,9 @@ PORT = int(os.environ.get("PORT", "8765"))
 
 STEP_NAMES = ["解析影片", "下載音訊", "上傳音訊", "語音辨識", "切分字幕", "翻譯字幕"]
 MAX_JOBS = 20
-_job_sem = threading.Semaphore(2)
+MAX_RUNNING = 2
+_video_slot = threading.BoundedSemaphore(1)
+_ready_videos: dict[str, tuple[tempfile.TemporaryDirectory, str]] = {}
 
 app = FastAPI(title="TubeTranscript")
 
@@ -72,6 +78,8 @@ def _log(job: dict, message: str, level: str = "info") -> None:
 def _set(job: dict, **kw: Any) -> None:
     with _jobs_lock:
         job.update(kw)
+        if kw.get("status") in ("done", "error"):
+            job.pop("fingerprint", None)
 
 
 def _snapshot(job: dict) -> dict:
@@ -112,11 +120,13 @@ def _cleanup_old_jobs() -> None:
 
 
 def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # Desktop stdin belongs to the parent-process watcher, never to yt-dlp.
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def fetch_meta(url: str, cookies: str = "") -> dict:
-    cmd = [YTDLP, "--no-playlist", "--no-warnings", "-J"]
+    cmd = [YTDLP, "--encoding", "utf-8", "--no-playlist", "--no-warnings", "-J"]
     if cookies:
         cmd += ["--cookies-from-browser", cookies]
     cmd.append(url)
@@ -163,6 +173,8 @@ def download_audio(job: dict, url: str, workdir: Path, cookies: str = "") -> Pat
     out_tpl = str(workdir / "audio.%(ext)s")
     cmd = [
         YTDLP,
+        "--encoding",
+        "utf-8",
         "--no-playlist",
         "--newline",
         "--no-warnings",
@@ -184,7 +196,8 @@ def download_audio(job: dict, url: str, workdir: Path, cookies: str = "") -> Pat
     cmd.append(url)
 
     with subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="utf-8", errors="replace", bufsize=1
     ) as proc:
         started = time.time()
         tail: list[str] = []
@@ -359,13 +372,6 @@ def run_pipeline(job: dict, req: dict) -> None:
         _cleanup_old_jobs()
 
 
-def _worker(job: dict, req: dict) -> None:
-    try:
-        run_pipeline(job, req)
-    finally:
-        _job_sem.release()
-
-
 # ---------------------------------------------------------------- API
 
 
@@ -394,6 +400,26 @@ def validate_key(req: KeyReq):
     return {"ok": True, "message": "API Key 有效"}
 
 
+def _video_identity(url: str) -> str:
+    """Unify standard YouTube links without changing the URL passed to yt-dlp."""
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        raise HTTPException(400, "請輸入完整的影片網址。") from None
+    if parsed.hostname == "youtu.be":
+        candidate = parsed.path.strip("/")
+    elif parsed.hostname in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"):
+        if parsed.path == "/watch":
+            candidate = parse_qs(parsed.query).get("v", [""])[0]
+        elif re.fullmatch(r"/(shorts|live|embed)/[^/]+/?", parsed.path):
+            candidate = parsed.path.rstrip("/").split("/")[-1]
+        else:
+            return url
+    else:
+        return url
+    return candidate if re.fullmatch(r"[a-zA-Z0-9_-]{11}", candidate) else url
+
+
 @app.post("/api/jobs")
 def create_job(req: JobReq):
     url = (req.url or "").strip()
@@ -402,9 +428,9 @@ def create_job(req: JobReq):
         raise HTTPException(400, "請輸入完整的影片網址（https://…）")
     if len(key) < 20:
         raise HTTPException(400, "請輸入 AssemblyAI API Key")
-    if not _job_sem.acquire(blocking=False):
-        raise HTTPException(429, "目前有太多任務在處理中，請稍後再試")
-
+    # Retain only an opaque digest for matching concurrent requests, never the key.
+    identity = [_video_identity(url), req.src_lang, req.target_lang, req.cookies.strip(), key]
+    fingerprint = hashlib.sha256(json.dumps(identity).encode()).digest()
     job_id = uuid.uuid4().hex[:12]
     workdir = _job_path(job_id)
     job = {
@@ -417,17 +443,26 @@ def create_job(req: JobReq):
         "error": None,
         "title": "",
         "workdir": workdir,
-        "created": time.time(),
+        "fingerprint": fingerprint,
     }
+    payload = {**req.model_dump(), "url": url}
+    # Check and reserve a slot atomically, including when both slots are busy.
     with _jobs_lock:
+        running = [j for j in _jobs.values() if j["status"] == "running"]
+        for active in running:
+            if active["fingerprint"] == fingerprint:
+                return {"job_id": active["id"]}
+        if len(running) >= MAX_RUNNING:
+            raise HTTPException(429, "目前有太多任務在處理中，請稍後再試")
+        finished = [i for i, j in _jobs.items() if j["status"] != "running"]
+        for old_id in finished[:-MAX_JOBS]:
+            del _jobs[old_id]
         _jobs[job_id] = job
-    try:
-        threading.Thread(target=_worker, args=(job, req.model_dump()), daemon=True).start()
-    except Exception:
-        with _jobs_lock:
-            _jobs.pop(job_id, None)
-        _job_sem.release()
-        raise
+        try:
+            threading.Thread(target=run_pipeline, args=(job, payload), daemon=True).start()
+        except Exception:
+            del _jobs[job_id]
+            raise
     return {"job_id": job_id}
 
 
@@ -497,9 +532,7 @@ def export(job_id: str, fmt: str = "srt", mode: str = "both"):
     data = json.loads(path.read_text("utf-8"))
     fn, ext, media = subs.EXPORTERS[fmt]
     content = fn(data["cues"], mode)
-    safe = re.sub(r'[\\/:*?"<>|\n\r\t]+', "_", data["video"].get("title", "subtitle")).strip()[:70]
-    suffix = {"both": "雙語", "orig": "原文", "trans": "譯文"}[mode]
-    filename = f"{safe or 'subtitle'}_{suffix}.{ext}"
+    filename = _export_filename(data, mode, ext)
     tmp = _job_path(job_id) / f"export_{fmt}_{mode}.{ext}"
     tmp.write_text(content, "utf-8")
     return FileResponse(
@@ -508,6 +541,71 @@ def export(job_id: str, fmt: str = "srt", mode: str = "both"):
         filename=filename,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
     )
+
+
+def _export_filename(data: dict, mode: str, ext: str) -> str:
+    safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", data["video"].get("title") or "").strip()[:70]
+    suffix = {"both": "雙語", "orig": "原文", "trans": "譯文"}[mode]
+    return f"{safe or 'subtitle'}_{suffix}.{ext}"
+
+
+@app.post("/api/jobs/{job_id}/video-export")
+async def prepare_video(job_id: str, request: Request, source: Literal["local", "youtube"],
+                        mode: Literal["both", "orig", "trans"] = "both",
+                        size: float = Query(1, ge=0.82, le=1.24),
+                        offset_ms: int = Query(0, ge=-1500, le=1500)):
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "請從字幕校閱畫面匯出影片。")
+    path = _job_path(job_id) / "result.json"
+    if not re.fullmatch(r"[a-f0-9]{12}", job_id) or not path.is_file():
+        raise HTTPException(404, "找不到已完成的字幕。")
+    data = json.loads(path.read_text("utf-8"))
+    filename = _export_filename(data, mode, "mp4")
+    if not _video_slot.acquire(blocking=False):
+        raise HTTPException(429, "另一部影片正在匯出，請稍後再試。")
+    try:
+        directory = tempfile.TemporaryDirectory(prefix="TubeTranscript-")
+        try:
+            output = Path(directory.name) / "video.mp4"
+            with tempfile.TemporaryDirectory(dir=directory.name) as work:
+                folder = Path(work)
+                local = None
+                if source == "local":
+                    local = folder / "input.media"
+                    with local.open("wb") as media:
+                        async for chunk in request.stream():
+                            await run_in_threadpool(media.write, chunk)
+                    if not local.stat().st_size:
+                        raise HTTPException(400, "選取的影片檔是空的。")
+                await run_in_threadpool(render_video, data, local, folder, output, mode, size, offset_ms)
+            token = uuid.uuid4().hex
+            _ready_videos[token] = (directory, filename)
+            asyncio.get_running_loop().call_later(1800, _ready_videos.pop, token, None)
+            return {"url": f"/api/video-exports/{token}", "filename": filename}
+        except BaseException:
+            directory.cleanup()
+            raise
+    except VideoExportError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "無法寫入暫存影片，請確認可用磁碟空間。") from exc
+    finally:
+        _video_slot.release()
+
+
+class VideoDownload(FileResponse):
+    def __init__(self, directory: tempfile.TemporaryDirectory, filename: str):
+        # Keep the file alive if the download link expires during a transfer.
+        self.directory = directory
+        super().__init__(Path(directory.name) / "video.mp4", filename=filename, media_type="video/mp4")
+
+
+@app.get("/api/video-exports/{token}")
+async def download_video(token: str):
+    video = _ready_videos.get(token)
+    if video is None:
+        raise HTTPException(404, "下載連結已失效，請重新匯出影片。")
+    return VideoDownload(*video)
 
 
 @app.get("/api/health")

@@ -2,8 +2,11 @@
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+typedef void (*SaveVideoCallback)(const char *token);
+
 @interface TranscriptPlayer : WKWebView <WKUIDelegate, WKNavigationDelegate>
 @property (strong) NSURL *serviceURL;
+@property (assign) SaveVideoCallback saveVideo;
 @end
 
 @implementation TranscriptPlayer
@@ -23,19 +26,28 @@
     NSURL *url = action.request.URL;
     if (action.targetFrame && !action.targetFrame.isMainFrame) { decision(WKNavigationActionPolicyAllow); return; }
     if ([url.scheme isEqual:self.serviceURL.scheme] && [url.host isEqual:self.serviceURL.host] &&
-        [url.port isEqual:self.serviceURL.port]) { decision(WKNavigationActionPolicyAllow); return; }
+        [url.port isEqual:self.serviceURL.port]) {
+        if (action.navigationType == WKNavigationTypeLinkActivated && [url.path hasPrefix:@"/save-video/"]) {
+            decision(WKNavigationActionPolicyCancel);
+            if (self.saveVideo) self.saveVideo(url.lastPathComponent.UTF8String);
+        } else {
+            decision(WKNavigationActionPolicyAllow);
+        }
+        return;
+    }
     if (action.navigationType == WKNavigationTypeLinkActivated && [url.scheme isEqual:@"https"])
         [[NSWorkspace sharedWorkspace] openURL:url];
     decision(WKNavigationActionPolicyCancel);
 }
 @end
 
-void *CreatePlayer(const char *url) {
+void *CreatePlayer(const char *url, SaveVideoCallback saveVideo) {
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     if (@available(macOS 12.3, *)) config.preferences.elementFullscreenEnabled = YES;
     TranscriptPlayer *view = [[TranscriptPlayer alloc] initWithFrame:NSZeroRect configuration:config];
     view.serviceURL = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
+    view.saveVideo = saveVideo;
     view.navigationDelegate = view;
     view.UIDelegate = view;
     [view loadRequest:[NSURLRequest requestWithURL:view.serviceURL]];

@@ -7,6 +7,16 @@ YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
             → 切句 → 整句翻譯 → 依時間分配 → 播放器 + 字幕檔
 ```
 
+## Windows 桌面 App
+
+從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載 `TubeTranscript.exe`，雙擊後會開啟獨立的字幕工作室視窗。Windows x64 版內含 .NET 與 Python 字幕服務，播放器使用 WebView2。產生字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。
+
+輸入金鑰後按「永久記住」，App 會存入目前使用者的 Windows 認證管理員，下次啟動時自動帶入。按「清除已儲存金鑰」即可移除。
+
+從原始碼建置需要 .NET 10 SDK 及 Python 3.11。執行 `.\desktop\build-windows.ps1` 會建立 `dist\win-x64\TubeTranscript.exe`。若桌面已有 `Vibe Coding` 資料夾，建置完成會自動複製到該處。也可用 `-Destination` 指定現有資料夾，或用 `-SkipCopy` 僅建置。
+
+將更新版本號的 `desktop/Mac/Info.plist` 提交並推送至 `main` 後，GitHub Actions 會建置 Windows 和 macOS 版本，並將兩者發布到同一個 Release。
+
 ## macOS 桌面 App
 
 從 [GitHub Releases](https://github.com/goldshoot0720/TubeTranscript/releases/latest) 下載檔名以 `-macos-arm64.zip` 結尾的一般版。解壓縮後，將 `TubeTranscript.app` 拖到桌面，雙擊圖示即可直接進入字幕工作室。桌面版採用 Avalonia，內含 .NET 與 Python 字幕服務。產生新字幕需要本機的 `yt-dlp`、`ffmpeg` 與 AssemblyAI API Key。如需下次自動帶入，按「永久記住」將金鑰保存在這台 Mac 的鑰匙圈，可隨時按「清除已儲存金鑰」。
@@ -34,9 +44,11 @@ open dist/TubeTranscript.app
 
 會自動開啟 <http://127.0.0.1:8765>。React 前端已隨專案建置，可直接啟動。若修改了 `web/` 原始碼，請執行 `npm --prefix web ci` 和 `npm --prefix web run build` 更新前端。
 
-在 [TubeTranscript 線上工作室](https://tube-transcript-tau.vercel.app/) 可先填寫影片網址及語言，再按「帶入本機工作室」。本機服務需先執行 `./run.sh`，並在預設連接埠 8765 監聽。請在本機頁面確認金鑰後按「產生雙語字幕」。Vercel 從專案根目錄讀取 `vercel.json`，建置靜態網頁至 `public/`。
+[TubeTranscript 線上工作室](https://tube-transcript-tau.vercel.app/) 可獨立使用。在「AssemblyAI 語音辨識」填入你的金鑰，可選擇加密保存在目前瀏覽器。貼上公開 YouTube 網址後，Vercel 使用開源 yt-dlp 和 FFmpeg 取得來源影片，瀏覽器再送往 AssemblyAI 轉錄。若 YouTube 拒絕雲端讀取，頁面會在提交轉錄前顯示原因。語音辨識依你的 AssemblyAI 方案計費。校閱和 MP4 合成在瀏覽器執行；合成需要支援 WebCodecs 的瀏覽器。支援檔案選擇器的瀏覽器能指定輸出資料夾，其他瀏覽器使用下載設定。
 
-第一次使用需要：
+若想在本機轉錄，請先執行 `./run.sh`，再到線上工作室按「本機轉錄」。確認影片網址與語言後按「帶入本機工作室」。這一步只會將網址和語言帶到 `127.0.0.1:8765`，金鑰請在本機頁面輸入。
+
+本機版第一次使用需要：
 
 1. 到 [AssemblyAI](https://www.assemblyai.com/dashboard/signup) 註冊，取得 API Key（有免費額度）。
 2. 在本機安裝 `yt-dlp` 與 `ffmpeg`：
@@ -57,6 +69,7 @@ brew install yt-dlp ffmpeg
 - **播放器**：YouTube 內嵌播放，原文逐字高亮，中文在下方同步顯示。可切換「雙語／原文／譯文」、調整字級與延遲（±1.5 秒）、全螢幕。
 - **字幕列表**：點任一時間碼即可跳轉，可搜尋。
 - **匯出**：SRT（雙語／原文／譯文）、ASS（雙語，含樣式，可直接進剪輯軟體）、VTT、TXT。
+- **含字幕影片**：在字幕校閱畫面選好雙語、原文或譯文，調整字級與延遲後，按「匯出含字幕影片」。程式會下載來源影片，用 FFmpeg 將逐句字幕燒錄到 MP4 畫面並保留來源音訊。也可先按「選取本機影音」，使用同一剪輯版本的影片檔。已完成的紀錄可直接匯出，無須重新轉錄。合成後按「選擇資料夾並儲存 MP4」，在儲存視窗選擇資料夾與檔名。網頁版也可按「下載 MP4」使用瀏覽器的下載設定。影片可在 30 分鐘內儲存，請保持工作室開啟直到儲存完成。需要支援 libass 與 libx264 的 FFmpeg。
 - **最近紀錄**：結果存在 `jobs/`，關掉瀏覽器再回來仍可開啟（不會重複扣 AssemblyAI 額度）。
 
 ## 轉錄模型
@@ -73,7 +86,7 @@ brew install yt-dlp ffmpeg
 | 轉錄 | AssemblyAI `/v2/transcript` 提供詞級時間戳。若時間戳缺漏或倒退，改用句子長度估算時間並記錄警告 |
 | 切句 | 先依句末標點切句；過長句子依逗號切成子句，最後才硬切（英 84 字／日 42 字／韓 40 字上限） |
 | 翻譯 | 以**整句**為單位翻譯（避免半句失去上下文），同一句被拆成多個字幕時，依時間比例分配譯文並盡量切在標點 |
-| 隱私 | 網頁版選擇永久記住時，以 Web Crypto 加密後存入該網站的 IndexedDB。桌面版使用 macOS 鑰匙圈。兩端各自保存，伺服器僅在處理請求時使用金鑰。 |
+| 隱私 | 網頁版選擇永久記住時，以 Web Crypto 加密後存入該網站的 IndexedDB。桌面版使用 macOS 鑰匙圈或 Windows 認證管理員。兩端各自保存，伺服器僅在處理請求時使用金鑰。 |
 
 ## 疑難排解
 

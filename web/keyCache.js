@@ -25,9 +25,9 @@ async function access(operation) {
   } finally { connection.close(); }
 }
 
-export async function readKey() {
+export async function readKey(service = "AssemblyAI") {
   const record = await access((store, found) => {
-    const read = store.get("AssemblyAI");
+    const read = store.get(service);
     read.onsuccess = () => {
       const item = read.result;
       if (!item) return;
@@ -44,17 +44,17 @@ export async function readKey() {
   return new TextDecoder().decode(plain);
 }
 
-export async function storeKey(key, { onlyIfAbsent = false } = {}) {
+export async function storeKey(key, { onlyIfAbsent = false, service = "AssemblyAI" } = {}) {
   const wrappingKey = await crypto.subtle.generateKey({name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({name:"AES-GCM", iv}, wrappingKey, new TextEncoder().encode(key));
   const record = {wrappingKey, iv, encrypted};
   await access(store => {
     if (onlyIfAbsent) {
-      const check = store.getKey("AssemblyAI");
-      check.onsuccess = () => { if (check.result === undefined) store.put(record, "AssemblyAI"); };
-    } else store.put(record, "AssemblyAI");
+      const check = store.getKey(service);
+      check.onsuccess = () => { if (check.result === undefined) store.put(record, service); };
+    } else store.put(record, service);
   });
 }
 
-export const forgetKey = () => access(store => store.delete("AssemblyAI"));
+export const forgetKey = (service = "AssemblyAI") => access(store => store.delete(service));

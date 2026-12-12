@@ -6,6 +6,7 @@ namespace TubeTranscript;
 public partial class MainWindow
 {
     private string? cachedKey;
+    private static readonly WindowsCredential Credential = new("TubeTranscript/AssemblyAI");
 
     [DllImport("TranscriptPlayer")] private static extern int ReadCachedKey(out IntPtr key);
     [DllImport("TranscriptPlayer")] private static extern int SaveCachedKey([MarshalAs(UnmanagedType.LPUTF8Str)] string key);
@@ -18,7 +19,7 @@ public partial class MainWindow
 
     private async Task RestoreCachedKeyAsync()
     {
-        if (!OperatingSystem.IsMacOS())
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows())
         {
             CacheActions.IsVisible = false;
             CacheHint.Text = "金鑰只保留在本次開啟的 App 中。";
@@ -29,6 +30,7 @@ public partial class MainWindow
         {
             var saved = await Task.Run(() =>
             {
+                if (OperatingSystem.IsWindows()) return Credential.Read();
                 CheckKeychain(ReadCachedKey(out var data));
                 try { return Marshal.PtrToStringUTF8(data); }
                 finally { Marshal.FreeCoTaskMem(data); }
@@ -49,7 +51,8 @@ public partial class MainWindow
     {
         cachedKey = key;
         ForgetKey.IsVisible = key != null;
-        CacheHint.Text = key == null ? "可將金鑰儲存在這台 Mac 的鑰匙圈。" : "已永久記住，下次開啟會自動帶入。";
+        var store = OperatingSystem.IsWindows() ? "Windows 認證管理員" : "這台 Mac 的鑰匙圈";
+        CacheHint.Text = key == null ? $"可將金鑰儲存在{store}。" : "已永久記住，下次開啟會自動帶入。";
     }
 
     private async void RememberKeyClicked(object? sender, RoutedEventArgs e)
@@ -59,7 +62,11 @@ public partial class MainWindow
         CacheActions.IsEnabled = false;
         try
         {
-            CheckKeychain(await Task.Run(() => SaveCachedKey(key)));
+            await Task.Run(() =>
+            {
+                if (OperatingSystem.IsWindows()) Credential.Save(key);
+                else CheckKeychain(SaveCachedKey(key));
+            });
             if (!lifetime.IsCancellationRequested) DisplayCache(key);
         }
         catch (InvalidOperationException ex) { CacheHint.Text = ex.Message; }
@@ -71,7 +78,11 @@ public partial class MainWindow
         CacheActions.IsEnabled = false;
         try
         {
-            CheckKeychain(await Task.Run(ClearCachedKey));
+            await Task.Run(() =>
+            {
+                if (OperatingSystem.IsWindows()) Credential.Clear();
+                else CheckKeychain(ClearCachedKey());
+            });
             if (KeyInput.Text?.Trim() == cachedKey) KeyInput.Clear();
             DisplayCache(null);
             CacheHint.Text = "已清除儲存的金鑰。";

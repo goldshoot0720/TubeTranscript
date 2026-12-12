@@ -19,7 +19,7 @@ function loadYT() {
   });
 }
 
-export function attachPlayer(root, data) {
+export function attachPlayer(root, data, initialMedia) {
   const $ = selector => root.querySelector(selector);
   const items = Array.from(root.querySelectorAll(".cue"));
   const state = { data, player: null, playerReady: false, playerGeneration: 0, cueIdx: -1,
@@ -108,7 +108,8 @@ export function attachPlayer(root, data) {
     video.onerror = () => {
       if (generation !== state.playerGeneration) return;
       state.playerReady = false;
-      playerMessage("無法播放這個檔案，請選擇相同版本的 MP4 或其他支援格式。");
+      playerMessage(initialMedia ? "此瀏覽器無法播放來源影片，可在下方匯出字幕檔。"
+        : "無法播放這個檔案，請選擇相同版本的 MP4 或其他支援格式。");
     };
     state.player = {
       getCurrentTime: () => video.currentTime,
@@ -349,7 +350,8 @@ export function attachPlayer(root, data) {
   video.addEventListener("webkitbeginfullscreen", () => setNativeCaptions(true), options);
   video.addEventListener("webkitendfullscreen", () => setNativeCaptions(false), options);
   video.addEventListener("webkitpresentationmodechanged", updateFullscreen, options);
-  initPlayer(data.video);
+  if (initialMedia) openLocalMedia(initialMedia);
+  else initPlayer(data.video);
   return {
     openLocalMedia, seekTo, toggleFullscreen,
     pause() { if (state.playerReady) state.player.pauseVideo(); },

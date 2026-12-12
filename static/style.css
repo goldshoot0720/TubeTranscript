@@ -153,7 +153,7 @@ dialog::backdrop { background: #10213f73; }
 .play-btn:hover { color: white; background: var(--deep-blue); }
 .readout { font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 550; white-space: nowrap; }
 .readout span { color: var(--muted); font-weight: 400; }
-.transport .icon-btn { margin-inline: -6px; color: var(--text); }
+.transport .icon-btn { margin-left: -6px; color: var(--text); }
 .waveform { position: relative; display: flex; align-items: center; flex: 1; height: 40px; }
 .waveform svg, .waveform input { position: absolute; width: 100%; height: 100%; margin: 0; }
 .waveform svg { fill: #d2dced; }
@@ -264,6 +264,9 @@ dialog::backdrop { background: #10213f73; }
 .export-btns { flex-wrap: wrap; gap: 6px; }
 .export-btn, .export-btn.primary { font-size: 13px; padding: 6px 10px; min-height: 34px; border-radius: 8px; }
 .export-btn.primary { border-color: var(--blue); }
+.export.video-export { display: flex; justify-content: flex-start; font-size: 13px; }
+.video-export .video-source { color: var(--muted); overflow-wrap: anywhere; }
+.video-export .error-box { flex-basis: 100%; margin: 0; }
 .copy-btn { margin-left: auto; }
 .side { display: flex; flex-direction: column; height: 0; min-height: 100%; overflow: hidden; }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 14px; }
@@ -396,13 +399,14 @@ dialog::backdrop { background: #10213f73; }
   .guide { padding: 18px; }
   .stage-msg { padding: 12px; }
   .export { display: grid; grid-template-columns: 1fr auto; }
-  .export-btns { grid-column: span 2; grid-row: 2; }
+  .export-btns { grid-column: span 2; grid-row: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .export-btn { padding-inline: 5px; }
   .progress-card { padding: 15px; }
   .stepper { gap: 8px 3px; }
   .step { font-size: 12px; gap: 4px; }
 }
 @media (max-width: 390px) {
-  .paste-btn svg, .ctrl-label { display: none; }
+  .paste-btn svg { display: none; }
   .health.bad::before, .health.bad::after { display: none; }
   .top-actions .ghost-btn { padding-inline: 6px; font-size: 12px; gap: 0; }
   nav { gap: 17px; }
@@ -414,7 +418,7 @@ dialog::backdrop { background: #10213f73; }
   .recovery p { font-size: 12px; }
 }
 @media (max-width: 360px) {
-  .health.ok, .preview h2 svg { display: none; }
+  .health.ok, .preview h2 svg, .ctrl-label { display: none; }
   .preview .seg button { padding-inline: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,10 +1,83 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fmtTime } from "./api";
+import { api, fmtTime } from "./api";
 import { CaptionMode } from "./Preview";
 import { Icon } from "./Icon";
 import { attachPlayer } from "./player";
 
-export function Review({ data, jobId, visible, captions, setCaptions }) {
+const desktop = new URLSearchParams(location.search).get("desktop") === "1";
+
+function VideoExport({ jobId, file, mode, size, offset, renderOnline }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [savedName, setSavedName] = useState("");
+  const [percent, setPercent] = useState(0);
+  const query = new URLSearchParams({source: file ? "local" : "youtube", mode, size,
+    offset_ms: Math.round(offset * 1000)}).toString();
+  const download = ready?.query === query && ready.file === file ? ready.result : null;
+  useEffect(() => () => {
+    if (ready?.result.url.startsWith("blob:")) URL.revokeObjectURL(ready.result.url);
+  }, [ready]);
+
+  async function prepare() {
+    setBusy(true);
+    setReady(null);
+    setError("");
+    setSavedName("");
+    setPercent(0);
+    try {
+      const result = renderOnline ? await renderOnline({mode,size,offset}, setPercent) : await api(`/api/jobs/${jobId}/video-export?${query}`, {
+        method: "POST", headers: {"content-type": "application/octet-stream"}, body: file
+      });
+      setReady({result, query, file});
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveInBrowser() {
+    setSaving(true);
+    setSavedName("");
+    setError("");
+    try {
+      const file = await window.showSaveFilePicker({
+        suggestedName: download.filename, id: "subtitled-video", types: [
+          {description: "MP4 影片", accept: {"video/mp4": [".mp4"]}}
+        ]
+      });
+      const response = await fetch(download.url);
+      if (!response.ok) throw new Error("無法讀取影片，請重新匯出。");
+      await response.body.pipeTo(await file.createWritable());
+      setSavedName(file.name);
+    } catch (err) {
+      if (err.name !== "AbortError") setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div className="export video-export">
+    <button className="export-btn primary" type="button" disabled={busy || saving} onClick={prepare}>
+      {busy ? renderOnline ? `正在匯出 MP4（${percent}%）` : "正在匯出 MP4…" : "匯出含字幕影片"}
+    </button>
+    <span className="video-source">{file ? `來源：${file.name}` : "來源：YouTube"}</span>
+    <span role="status">{busy ? "正在準備影片並燒錄字幕，請保持視窗開啟。" : download && savedName && `已儲存 ${savedName}`}</span>
+    {download && (desktop && !renderOnline
+      ? <a href={`/save-video/${download.url.split("/").pop()}`}>選擇資料夾並儲存 MP4</a>
+      : <>
+          {window.showSaveFilePicker && <button className="export-btn" type="button" disabled={saving} onClick={saveInBrowser}>
+            {saving ? "儲存中…" : "選擇資料夾並儲存 MP4"}
+          </button>}
+          <a href={download.url} download={download.filename}>下載 MP4</a>
+        </>)}
+    {error && <div className="error-box" role="alert">{error}</div>}
+  </div>;
+}
+
+export function Review({ data, jobId, visible, captions, setCaptions, online }) {
   const root = useRef(null);
   const fileInput = useRef(null);
   const player = useRef(null);
@@ -15,6 +88,7 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
   const setOffset = offset => setCaptions(previous => ({...previous, offset}));
   const [search, setSearch] = useState("");
   const [copied, setCopied] = useState(false);
+  const [localFile, setLocalFile] = useState(null);
   const video = data.video;
   const lang = data.lang.detected?.split(/[-_]/)[0] || "";
   const names = {en:"英文", ja:"日文", zh:"中文", ko:"韓文", es:"西班牙文", fr:"法文", de:"德文"};
@@ -27,9 +101,9 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
   const count = matches.filter(Boolean).length;
 
   useLayoutEffect(() => {
-    player.current = attachPlayer(root.current, data);
+    player.current = attachPlayer(root.current, data, online?.media);
     return () => { clearTimeout(copyTimer.current); player.current.dispose(); };
-  }, [data]);
+  }, [data, online?.media]);
   useEffect(() => { player.current.setCaptions(mode, offset); }, [data, mode, offset]);
   useEffect(() => {
     if (visible) window.scrollTo(0, 0);
@@ -39,12 +113,19 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
   const chooseFile = () => fileInput.current.click();
   function openFile(e) {
     const file = e.target.files[0];
-    if (file) player.current.openLocalMedia(file);
+    if (file) {
+      setLocalFile(file);
+      player.current.openLocalMedia(file);
+    }
     e.target.value = "";
   }
-  function download(e) {
+  async function download(e) {
     const btn = e.target.closest("button[data-fmt]");
-    if (btn) location.href = `/api/jobs/${jobId}/export?fmt=${btn.dataset.fmt}&mode=${btn.dataset.mode}`;
+    if (!btn) return;
+    if (online) {
+      try { await online.saveSubtitle(btn.dataset.fmt, btn.dataset.mode); }
+      catch (err) { alert(err.message); }
+    } else location.href = `/api/jobs/${jobId}/export?fmt=${btn.dataset.fmt}&mode=${btn.dataset.mode}`;
   }
   async function copyAll() {
     const text = data.cues.map(c => `[${fmtTime(c.start)}] ${c.orig}${c.trans ? " / " + c.trans : ""}`).join("\n");
@@ -80,7 +161,7 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
               </div>
               <div className="stage-msg" id="stageMsg" hidden>
                 <div className="recovery"><p id="playerMessage" role="status" aria-live="polite"></p>
-                  <button id="chooseFallback" onClick={chooseFile} type="button">選取本機影音</button>
+                  {!online && <button id="chooseFallback" onClick={chooseFile} type="button">選取本機影音</button>}
                   <a id="watchOriginal" target="_blank" rel="noopener" hidden>在 YouTube 開啟</a>
                 </div>
               </div>
@@ -103,7 +184,7 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
               </div>
 
               <input ref={fileInput} id="localFile" onChange={openFile} type="file" accept="video/*,audio/*" hidden />
-              <button className="ghost-btn" id="chooseLocal" onClick={chooseFile} type="button">選取本機影音</button>
+              {!online && <button className="ghost-btn" id="chooseLocal" onClick={chooseFile} type="button">選取本機影音</button>}
               <button className="icon-btn" id="fsBtn" onClick={() => player.current?.toggleFullscreen()} title="全螢幕（F）">
                 <Icon name="expand"/>
               </button>
@@ -121,6 +202,7 @@ export function Review({ data, jobId, visible, captions, setCaptions }) {
               </div>
               <button className="ghost-btn copy-btn" id="copyAll" onClick={copyAll}><Icon name={copied ? "check" : "copy"} size={15}/>{copied ? "已複製" : "複製全文"}</button>
             </div>
+            <VideoExport jobId={jobId} file={localFile} mode={mode} size={size} offset={offset} renderOnline={online?.renderVideo}/>
           </div>
 
           <aside className="side">

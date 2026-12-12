@@ -1,7 +1,14 @@
 *
 !vercel.json
+!api/
+!api/online.py
+!api/media.py
+!api/requirements.txt
+!subtitles.py
 !web/
 !web/*.js
+!web/*.mjs
+!web/*.css
 !web/*.jsx
 !web/sample.json
 !web/package*.json
@@ -10,3 +17,4 @@ web/node_modules/
 !static/index.html
 !static/style.css
 !static/coast.webp
+!static/earthrise.webp

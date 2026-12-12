@@ -1,3 +1,5 @@
+**Windows x64** 請下載 `TubeTranscript.exe`，雙擊即可開啟桌面工作室。輸入 AssemblyAI API Key 後按「永久記住」，下次啟動會從 Windows 認證管理員自動帶入。
+
 **Apple Silicon Mac** 可選擇其中一個 ZIP。
 
 - **從桌面雙擊開啟**，請下載檔名以 `-macos-arm64.zip` 結尾的一般版。解壓縮後，將 `TubeTranscript.app` 拖到桌面，雙擊圖示即可直接進入字幕工作室。

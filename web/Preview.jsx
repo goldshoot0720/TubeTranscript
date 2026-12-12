@@ -22,8 +22,9 @@ const Waveform = memo(function Waveform() {
   </svg>;
 });
 
-export function Preview({ source, target }) {
-  const [mode, setMode] = useState("both");
+export function Preview({ source, target, mode: selectedMode, onModeChange }) {
+  const [internalMode, setMode] = useState("both");
+  const mode = selectedMode ?? internalMode;
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(10.5);
   const [large, setLarge] = useState(false);
@@ -72,7 +73,7 @@ export function Preview({ source, target }) {
   return <section className={large ? "card preview enlarged" : "card preview"} ref={panel} aria-label="字幕範例">
     <div className="panel-head">
       <h2><Icon name="screen" size={23}/>字幕預覽</h2>
-      <CaptionMode mode={mode} onChange={setMode}/>
+      <CaptionMode mode={mode} onChange={onModeChange || setMode}/>
     </div>
     <div className="scene" onClick={toggle}>
       <img src="/static/coast.webp" alt="夏日海岸旁行駛的黃色列車"/>
