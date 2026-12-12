@@ -9,7 +9,19 @@ import { Review } from "./Review";
 const desktop = new URLSearchParams(location.search).has("desktop");
 const steps = ["解析影片", "下載音訊", "上傳音訊", "語音辨識", "切分字幕", "翻譯字幕"];
 
-function Progress({ progress, error }) {
+function linkedJob() {
+  const id = new URLSearchParams(location.hash.slice(1)).get("job");
+  return /^[a-f0-9]{12}$/.test(id) ? id : null;
+}
+
+function linkJob(id) {
+  if (desktop || (!id && !linkedJob())) return;
+  const url = new URL(location.href);
+  url.hash = id ? "job=" + id : "";
+  window.history.replaceState(null, "", url);
+}
+
+function Progress({ progress, error, retry }) {
   const logBox = useRef(null);
   const follow = useRef(true);
   useLayoutEffect(() => {
@@ -35,7 +47,9 @@ function Progress({ progress, error }) {
     <div className="logs" id="logs" ref={logBox} onScroll={e => {const box = e.currentTarget; follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;}}>
       {progress?.logs?.map((line, i) => <div className={"log-line " + line.level} key={i}><span className="t">{line.t}</span><span className="m">{line.msg}</span></div>)}
     </div>
-    <div className="error-box" id="errorBox" hidden={!error} role="alert">{error}</div>
+    <div className="error-box" id="errorBox" hidden={!error} role="alert">
+      {error} {retry && <button type="button" className="ghost-btn" onClick={retry}>重新查詢進度</button>}
+    </div>
   </section>;
 }
 
@@ -46,8 +60,10 @@ function Studio() {
   const [page, setPage] = useState("compose");
   const reviewing = page === "review";
   const [captions, setCaptions] = useState({mode:"both", size:1, offset:0});
-  const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const [job, setJob] = useState(() => desktop ? null : linkedJob());
+  const [interrupted, setInterrupted] = useState(null);
+  const busy = starting || !!job;
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState("");
 
@@ -57,17 +73,23 @@ function Studio() {
     try { setHistory(await api("/api/jobs")); } catch { setHistory([]); }
   }
 
+  function showResult(id, data) {
+    linkJob(id);
+    setResult({id, data});
+    setPage("review");
+    setProgress(null);
+    setInterrupted(null);
+    setError("");
+    if (!desktop) refreshHistory();
+  }
+
   async function loadResult(id) {
     const version = ++generation.current;
 
     try {
       const data = await api(`/api/jobs/${id}/result`);
       if (version !== generation.current) return;
-      setResult({id, data});
-      setPage("review");
-      setProgress(null);
-      setError("");
-      refreshHistory();
+      showResult(id, data);
     } catch (err) {
       if (version === generation.current) setError(err.message);
     }
@@ -81,8 +103,7 @@ function Studio() {
       }).catch(() => setHealth({kind:"bad", text:"服務未連線"}));
       refreshHistory();
     }
-    const id = location.hash.match(/job=([a-f0-9]{6,})/)?.[1];
-    if (id) loadResult(id);
+    if (desktop && linkedJob()) loadResult(linkedJob());
     return () => { generation.current++; };
   }, []);
 
@@ -94,43 +115,81 @@ function Studio() {
 
   async function start(payload) {
     generation.current++;
-    setBusy(true);
+    setStarting(true);
+    setInterrupted(null);
+    linkJob(null);
     setProgress({message:"準備中…", progress:0, step:0, logs:[]});
     setResult(null);
     setPage("compose");
     setError("");
     try {
       const reply = await api("/api/jobs", {method:"POST", body:JSON.stringify(payload)});
+      if (!/^[a-f0-9]{12}$/.test(reply.job_id)) throw new Error("本機服務未回傳有效的任務編號。");
+      linkJob(reply.job_id);
       setJob(reply.job_id);
-    } catch (err) { setBusy(false); setError(err.message); }
+    } catch (err) {
+      setProgress(null);
+      setError(err.message);
+    } finally {
+      setStarting(false);
+    }
   }
 
   useEffect(() => {
     if (!job) return;
     const controller = new AbortController();
+    const {signal} = controller;
+    let failures = 0;
     let timer;
     async function poll() {
       try {
-        const status = await api(`/api/jobs/${job}`, {signal:controller.signal});
-        if (controller.signal.aborted) return;
+        const status = await api(`/api/jobs/${job}`, {signal});
+        if (signal.aborted) return;
         setProgress(status);
-        if (status.status === "error") throw new Error(status.error || "處理失敗");
         if (status.status === "done") {
-          await loadResult(job);
-          setJob(null);
-          setBusy(false);
-        } else timer = setTimeout(poll, 800);
+          const data = await api(`/api/jobs/${job}/result`, {signal});
+          if (signal.aborted) return;
+          showResult(job, data);
+        } else if (status.status === "running") {
+          failures = 0;
+          setError("");
+          timer = setTimeout(poll, 800);
+          return;
+        } else {
+          linkJob(null);
+          setError(status.error || "處理失敗");
+        }
       } catch (err) {
-        if (controller.signal.aborted) return;
-        setBusy(false); setJob(null); setError(err.message);
+        if (signal.aborted) return;
+        if (err.status === 404) {
+          linkJob(null);
+          setProgress(null);
+          setError(err.message);
+        } else if (failures < 3) {
+          setError("暫時無法讀取進度，正在重新連線…");
+          timer = setTimeout(poll, 800 * 2 ** failures++);
+          return;
+        } else {
+          setProgress(previous => previous || {message:"等待重新連線", step:0, progress:0});
+          setInterrupted(job);
+          setError("無法連線至本機工作室。請重新查詢原任務，避免重複轉錄。");
+        }
       }
+      setJob(null);
     }
     poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [job]);
 
+  function retry() {
+    setError("");
+    setJob(interrupted);
+    setInterrupted(null);
+  }
+
   function navigate(next) {
     if (next === "history") refreshHistory();
+    if (!busy && !interrupted) linkJob(next === "review" ? result?.id : null);
     setPage(next);
     window.scrollTo(0, 0);
   }
@@ -142,7 +201,7 @@ function Studio() {
         {page === "compose" && <StudioHeading/>}
         <TranscriptionForm active={page === "compose"} onStart={start} busy={busy}/>
       </>}
-      {page === "compose" && <Progress progress={progress} error={error}/>}
+      {page === "compose" && <Progress progress={progress} error={error} retry={interrupted ? retry : null}/>}
       {!desktop && !reviewing && <>
         {page === "history" && error && <div role="alert" className="error-box">{error}</div>}
         <History key={page} history={history} open={loadResult} busy={busy}

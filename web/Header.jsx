@@ -52,7 +52,7 @@ export function Header({ page, onNavigate, canResume, health, busy, hosted, onRe
       <div className="top-actions">
         {health && <span className={"health " + health.kind} role="status" id="envPill">{health.text}</span>}
         <Guide/>
-        {onReturnOnline && <button type="button" className="ghost-btn" onClick={onReturnOnline}>返回線上版</button>}
+        {onReturnOnline && <button type="button" className="ghost-btn return-online" onClick={onReturnOnline}>返回線上版</button>}
         {hosted && <a href={localStudio} className="ghost-btn">開啟本機版 <Icon name="external" size={16}/></a>}
       </div>
     </div>
