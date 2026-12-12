@@ -1,30 +1,62 @@
-export function Brand() {
-  return (
-      <div className="brand">
-        <div className="logo">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M1 9h3v6H1z M6 5h3v14H6z M11 1h3v22h-3z M16 6h3v12h-3z M21 9h3v6h-3z"/></svg>
-        </div>
-        <div className="brand-text">
-          <span className="brand-name">TubeTranscript</span>
+import { useRef } from "react";
+import { Icon } from "./Icon";
 
+const localStudio = "http://127.0.0.1:8765/";
+export const startupGuide = "https://github.com/goldshoot0720/TubeTranscript#網頁版快速開始";
+
+function Guide() {
+  const dialog = useRef(null);
+  return <>
+    <button type="button" className="help-button" onClick={() => dialog.current.showModal()} aria-label="使用說明">
+      <Icon name="help" size={19}/><span>使用說明</span>
+    </button>
+    <dialog ref={dialog} aria-labelledby="guide-title" onClick={e => {
+      if (e.target === dialog.current) dialog.current.close();
+    }}>
+      <div className="guide">
+        <div className="panel-head">
+          <h2 id="guide-title">使用說明</h2>
+          <button type="button" className="icon-btn" aria-label="關閉說明" onClick={() => dialog.current.close()}><Icon name="close"/></button>
         </div>
+        <ol>
+          <li><strong>啟動本機工作室</strong><p>在專案資料夾執行 <code>./run.sh</code>，並確認已安裝 yt-dlp 和 ffmpeg。
+            <a href={startupGuide} target="_blank" rel="noopener">查看安裝步驟</a></p></li>
+          <li><strong>選擇影片和語言</strong><p>貼上 YouTube 影片、Shorts 或直播存檔的網址。選擇來源語言及繁體或簡體中文。可先播放範例，查看字幕效果。</p></li>
+          <li><strong>產生字幕</strong><p>在本機工作室輸入 <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" rel="noopener">AssemblyAI API Key</a>。開始轉錄後，音訊會上傳至 AssemblyAI，可能會使用帳戶額度。</p></li>
+          <li><strong>校閱與匯出</strong><p>點選時間碼跳到對應片段，或搜尋原文和譯文。校閱後可下載 SRT、ASS、VTT 或 TXT 檔。已完成的字幕可從「最近紀錄」重新開啟。</p></li>
+        </ol>
       </div>
-  );
+    </dialog>
+  </>;
 }
 
-export function Header({ reviewing, canResume, onCompose, onResume, onHistory, health, busy }) {
-  return (
-    <header className="topbar">
-      <Brand/>
-      <nav className="top-actions" aria-label="工作室導覽">
-        <button className="ghost-btn" id="composeBtn" hidden={!reviewing} onClick={onCompose}>新增轉錄</button>
-        <button className="ghost-btn" id="resumeBtn" hidden={!canResume} onClick={onResume}>回到播放器</button>
-        <span className={"pill " + health.kind} id="envPill"><i className="dot"></i>{health.text}</span>
-        <button className="ghost-btn" id="historyBtn" disabled={busy} onClick={onHistory}>
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M3.2 12a8.8 8.8 0 1 0 2.9-6.6"/><path d="M3 4.4v4.8h4.8"/><path d="M12 8.2v4.1l3 1.8"/></svg>
-          最近紀錄
+export function Header({ page, onNavigate, canResume, health, busy, hosted }) {
+  return <header className="topbar">
+    <div className="top-inner">
+      <div className="brand"><span className="logo"><Icon name="wave" size={23}/></span>TubeTranscript</div>
+      {!hosted && <nav aria-label="工作室導覽">
+        <button type="button" id="composeBtn" aria-current={page === "compose" ? "page" : undefined} onClick={() => onNavigate("compose")}>
+          <Icon name="studio"/><span>字幕工作室</span>
         </button>
-      </nav>
-    </header>
-  );
+        <button type="button" id="historyBtn" disabled={busy} aria-current={page === "history" ? "page" : undefined} onClick={() => onNavigate("history")}>
+          <Icon name="history"/><span>最近紀錄</span>
+        </button>
+        {canResume && <button type="button" id="resumeBtn" aria-current={page === "review" ? "page" : undefined} onClick={() => onNavigate("review")}>
+          <Icon name="screen"/><span>播放器</span>
+        </button>}
+      </nav>}
+      <div className="top-actions">
+        {health && <span className={"health " + health.kind} role="status" id="envPill">{health.text}</span>}
+        <Guide/>
+        {hosted && <a href={localStudio} className="ghost-btn">開啟本機版 <Icon name="external" size={16}/></a>}
+      </div>
+    </div>
+  </header>;
+}
+
+export function StudioHeading() {
+  return <header className="studio-heading">
+    <h1>雙語字幕工作室</h1>
+    <p>將 YouTube 影片轉成雙語字幕，逐句校閱並匯出字幕檔。</p>
+  </header>;
 }

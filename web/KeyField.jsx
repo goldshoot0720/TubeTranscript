@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { api } from "./api";
 import { readKey, storeKey, forgetKey } from "./keyCache";
 
@@ -8,7 +9,7 @@ export function KeyField({ ref }) {
   const channel = useRef(null);
   const pending = useRef(Promise.resolve());
   const [visible, setVisible] = useState(false);
-  const [hint, setHint] = useState("可將金鑰儲存在這個瀏覽器。");
+  const [hint, setHint] = useState("");
   const [remembered, setRemembered] = useState(false);
   const [status, setStatus] = useState(null);
 
@@ -26,7 +27,7 @@ export function KeyField({ ref }) {
     }
     cached.current = saved;
     setRemembered(!!saved);
-    if (saved) setHint("已永久記住，下次開啟會自動帶入。");
+    if (saved) setHint("已儲存於此瀏覽器。");
     else if (previous) setHint("已清除儲存的金鑰。");
   }
   function currentKey() { return input.current.value.trim(); }
@@ -85,20 +86,26 @@ export function KeyField({ ref }) {
   }
 
   return <div className="field key-field">
-    <label htmlFor="key">AssemblyAI API Key</label>
-    <div className="key-wrap">
-      <input ref={input} id="key" type={visible ? "text" : "password"} spellCheck={false} autoComplete="off"
-        placeholder="貼上你的 API Key" aria-describedby="cacheHint" onChange={() => setStatus(null)}/>
-      <button type="button" className="eye" id="toggleKey" aria-label={visible ? "隱藏 Key" : "顯示 Key"} onClick={() => setVisible(!visible)}>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>
+    <div className="key-label">
+      <label htmlFor="key">AssemblyAI API Key</label>
+      <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" rel="noopener">取得金鑰 <Icon name="external" size={14}/></a>
+    </div>
+    <div className="input-wrap">
+      <Icon name="key" size={19}/>
+      <input ref={input} id="key" type={visible ? "text" : "password"} required spellCheck={false} autoComplete="off"
+        placeholder="輸入你的 API Key" aria-describedby="cacheHint keyStatus" onChange={() => { setStatus(null); setHint(""); }}/>
+      <button type="button" className="icon-btn" id="toggleKey" aria-label={visible ? "隱藏 Key" : "顯示 Key"} onClick={() => setVisible(!visible)}>
+        <Icon name={visible ? "eyeOff" : "eye"}/>
       </button>
+      <button className="verify" id="verifyKey" type="button" onClick={verify}>驗證</button>
     </div>
     <div className="field-foot">
-      <button className="link-btn" id="verifyKey" type="button" onClick={verify}>驗證 Key</button>
-      <button className="link-btn" id="rememberKey" type="button" onClick={remember}>永久記住</button>
-      <button className="link-btn" id="forgetKey" type="button" onClick={clear} hidden={!remembered}>清除已儲存金鑰</button>
+      <button id="rememberKey" type="button" onClick={remember} title="加密儲存在這個瀏覽器，下次自動帶入">
+        <Icon name={remembered ? "check" : "lock"} size={14}/>{remembered ? "更新已儲存金鑰" : "永久記住"}
+      </button>
+      <button id="forgetKey" type="button" onClick={clear} hidden={!remembered}>清除已儲存金鑰</button>
       <span className={"key-status " + (status?.kind || "")} id="keyStatus" role="status">{status?.message}</span>
+      <span id="cacheHint" role="status">{hint}</span>
     </div>
-    <span className="key-status" id="cacheHint" role="status">{hint}</span>
   </div>;
 }
