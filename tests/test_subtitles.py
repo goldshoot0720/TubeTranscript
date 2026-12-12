@@ -56,3 +56,32 @@ class SubtitleTests(unittest.TestCase):
         self.assertIn("0:00:01.25,0:00:02.50,Dual,,0,0,0,,{\\rOrig}<yes> & no", subs.to_ass(cues, "trans"))
         self.assertEqual(subs.to_vtt(cues, "trans"),
                          "WEBVTT\n\n00:00:01.250 --> 00:00:02.500\n&lt;yes&gt; &amp; no\n")
+
+    def test_short_translations_are_distributed_without_repeating_text(self):
+        halves = [(0, 0.5), (0.5, 1)]
+        self.assertEqual(subs.slice_translations("你好", halves), ["你", "好"])
+        self.assertEqual(subs.slice_translations("早安你好", halves), ["早安", "你好"])
+        self.assertEqual(subs.slice_translations("好", halves), ["好", ""])
+
+    def test_translation_never_leaves_a_standalone_punctuation_cue(self):
+        halves = [(0, 0.5), (0.5, 1)]
+        self.assertEqual(subs.slice_translations("好。", halves), ["好。", ""])
+        self.assertEqual(subs.slice_translations("早安你好。", halves), ["早安", "你好。"])
+
+
+class TranslationTests(unittest.TestCase):
+    def test_failed_single_sentence_stops_after_four_attempts(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from urllib.error import URLError
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.multiple(subs, CACHE_PATH=Path(tmp) / "cache.json", _cache=None), \
+                patch("urllib.request.urlopen", side_effect=URLError("offline")) as request, \
+                patch("time.sleep") as sleep:
+            translations, warnings = subs.translate_texts(["Hello!"], "en", "zh-TW")
+        self.assertEqual(translations, [""])
+        self.assertEqual(warnings, ["1 句翻譯失敗，已保留原文"])
+        self.assertEqual(request.call_count, 4)
+        self.assertEqual(sleep.call_count, 3)

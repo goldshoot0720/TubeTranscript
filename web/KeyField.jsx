@@ -92,7 +92,7 @@ export function KeyField({ ref }) {
     </div>
     <div className="input-wrap">
       <Icon name="key" size={19}/>
-      <input ref={input} id="key" type={visible ? "text" : "password"} required spellCheck={false} autoComplete="off"
+      <input ref={input} id="key" type={visible ? "text" : "password"} required minLength={20} spellCheck={false} autoComplete="off"
         placeholder="輸入你的 API Key" aria-describedby="cacheHint keyStatus" onChange={() => { setStatus(null); setHint(""); }}/>
       <button type="button" className="icon-btn" id="toggleKey" aria-label={visible ? "隱藏 Key" : "顯示 Key"} onClick={() => setVisible(!visible)}>
         <Icon name={visible ? "eyeOff" : "eye"}/>

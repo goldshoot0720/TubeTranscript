@@ -99,7 +99,8 @@ def _google(text: str, sl: str, tl: str, tries: int = 4) -> str:
             return _google_once(text, sl, tl)
         except Exception as exc:  # noqa: BLE001
             last = exc
-            time.sleep(0.6 * (2**attempt))
+            if attempt + 1 < tries:
+                time.sleep(0.6 * (2**attempt))
     raise TranslateError(f"翻譯失敗：{last}")
 
 
@@ -127,7 +128,8 @@ def translate_texts(
     workers: int = 3,
 ) -> tuple[list[str], list[str]]:
     """回傳 (譯文列表, 警告列表)。單句失敗時譯文為空字串。"""
-    cache = _load_cache()
+    with _cache_lock:
+        cache = _load_cache()
     results: list[str] = [""] * len(texts)
     warnings: list[str] = []
     pending: list[int] = []
@@ -169,8 +171,10 @@ def translate_texts(
                 bump(len(indices))
                 return
             raise TranslateError("batch split mismatch")
-        except Exception:
-            pass
+        except TranslateError:
+            if len(indices) == 1:
+                bump()
+                return
         # 退回逐句翻譯
         for idx, item in zip(indices, items):
             try:
@@ -195,7 +199,7 @@ def translate_texts(
         for i, t in enumerate(texts):
             if results[i]:
                 cache[_key(t, sl, tl)] = results[i]
-    _flush_cache()
+        _flush_cache()
 
     missing = sum(1 for i in pending if not results[i])
     if missing:
@@ -378,16 +382,20 @@ def slice_translations(full: str, ratios: Sequence[tuple[float, float]]) -> list
     """依時間比例把整句譯文切成多段，盡量切在標點上。"""
     n = len(full)
     k = len(ratios)
-    if k <= 1 or n <= 2:
+    if k <= 1:
         return [full.strip() for _ in ratios]
-    if n < 3 * k:
+    # Leave at least one visible character for every remaining subtitle.
+    content = [i for i, char in enumerate(full) if not char.isspace() and char not in BREAK_CHARS]
+    if len(content) < k:
         return [full.strip()] + [""] * (k - 1)
 
     cuts = [0]
     for idx in range(k - 1):
-        target = int(round(n * ratios[idx][1]))
+        target = round(n * ratios[idx][1])
         lo = cuts[-1] + 1
-        hi = n - (k - 1 - idx)
+        while full[lo - 1].isspace() or full[lo - 1] in BREAK_CHARS:
+            lo += 1
+        hi = content[-(k - 1 - idx)]
         cuts.append(_snap(full, target, lo, hi))
     cuts.append(n)
 

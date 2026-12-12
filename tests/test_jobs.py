@@ -4,13 +4,15 @@ from contextlib import ExitStack
 from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import app
 import subtitles
-from test_transcription import response
+from tests import response
 
 
 class JobTests(unittest.TestCase):
@@ -20,24 +22,24 @@ class JobTests(unittest.TestCase):
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.jobs = root / "jobs"
         self.jobs.mkdir()
-        # Stand-in for the external yt-dlp executable, including its output file.
-        ytdlp = root / "yt-dlp"
-        ytdlp.write_text("""#!/bin/sh
-if [ "$4" = "-J" ] || [ "$3" = "-J" ]; then
-    echo '{"title":"Hello","duration":0}'
-    exit 0
-fi
-while [ "$#" -gt 0 ]; do
-    if [ "$1" = "-o" ]; then
-        printf audio > "${2%/*}/audio.mp3"
-        exit 0
-    fi
-    shift
-done
-exit 1
+        # Run a tiny cross-platform replacement for yt-dlp through real pipes.
+        executable = root / "fake_download.py"
+        executable.write_text("""from pathlib import Path
+import sys
+
+if "-J" in sys.argv:
+    print('{"title":"Hello","duration":0}')
+else:
+    template = sys.argv[sys.argv.index("-o") + 1]
+    Path(template.replace("%(ext)s", "mp3")).write_bytes(b"audio")
 """)
-        ytdlp.chmod(0o700)
-        stack.enter_context(patch.multiple(app, JOBS_DIR=self.jobs, YTDLP=str(ytdlp)))
+        popen = subprocess.Popen
+
+        def fake_download(command, **kwargs):
+            return popen([sys.executable, str(executable), *command[1:]], **kwargs)
+
+        stack.enter_context(patch("subprocess.Popen", side_effect=fake_download))
+        stack.enter_context(patch.object(app, "JOBS_DIR", self.jobs))
         stack.enter_context(patch.multiple(subtitles, CACHE_PATH=root / "cache.json", _cache=None))
         stack.enter_context(patch("urllib.request.urlopen", side_effect=lambda *a, **kw:
                                   BytesIO(json.dumps([[["你好"]]]).encode())))
@@ -78,3 +80,37 @@ exit 1
             self.assertIn("API Key 無效", job["error"])
             self.assertFalse(list(self.jobs.rglob("audio.*")))
             self.assertEqual([entry["title"] for entry in app.list_jobs()], ["Previous"])
+
+    def test_preserves_punctuation_and_word_times_in_new_results(self):
+        self.send.side_effect = [
+            response({"upload_url": "https://example.org/audio"}),
+            response({"id": "abc"}),
+            response({"status": "completed", "speech_model_used": "assemblyai-stt-3-7",
+                      "language_code": "ja", "audio_duration": 4,
+                      "words": [{"text": "どうも", "start": 200, "end": 900},
+                                {"punctuated_word": "ありがとう。", "start": 920, "end": 2200}]}),
+        ]
+        job = self.process()
+        self.assertEqual(job["status"], "done", job.get("error"))
+        data = json.loads(app.job_result(job["workdir"].name).body)
+        self.assertEqual(data["speech_model_used"], "assemblyai-stt-3-7")
+        self.assertEqual(data["stats"]["words"], 2)
+        self.assertEqual(data["cues"][0]["orig"], "どうもありがとう。")
+        self.assertEqual(data["cues"][0]["words"][1], {"t": "ありがとう。", "s": 920, "e": 2200})
+
+    def test_incomplete_word_timings_use_full_text_instead_of_jumping_to_zero(self):
+        self.send.side_effect = [
+            response({"upload_url": "https://example.org/audio"}),
+            response({"id": "abc"}),
+            response({"status": "completed", "language_code": "en_us", "audio_duration": 3.5,
+                      "text": "Good morning.",
+                      "words": [{"text": "Good", "start": 1100, "end": 1400},
+                                {"text": "morning.", "start": None, "end": None}]}),
+        ]
+        job = self.process()
+        self.assertEqual(job["status"], "done", job.get("error"))
+        data = json.loads(app.job_result(job["workdir"].name).body)
+        self.assertFalse(data.get("speech_model_used"))
+        self.assertEqual(data["cues"][0]["orig"], "Good morning.")
+        self.assertEqual(data["cues"][0]["words"], [])
+        self.assertEqual(data["cues"][0]["end"], 3500)

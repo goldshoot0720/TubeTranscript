@@ -2,11 +2,11 @@
         x:Class="TubeTranscript.ResultWindow" Width="1100" Height="720" MinWidth="720" MinHeight="480"
         WindowStartupLocation="CenterOwner">
   <Grid RowDefinitions="Auto,*">
-    <Border Background="#202524" BorderBrush="#333A36" BorderThickness="0,0,0,1" Padding="18,10">
+    <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,10">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
         <StackPanel VerticalAlignment="Center" Spacing="3">
-          <TextBlock Text="字幕校閱" Foreground="#FAF7EB" FontSize="18" FontWeight="Bold"/>
-          <TextBlock Name="ExportStatus" Foreground="#D6DDCE" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
+          <TextBlock Text="字幕校閱" Foreground="{StaticResource Ink}" FontSize="18" FontWeight="Bold"/>
+          <TextBlock Name="ExportStatus" Foreground="{StaticResource Muted}" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
         </StackPanel>
         <ComboBox Name="Format" Grid.Column="1" AutomationProperties.Name="字幕檔格式" SelectedIndex="0" MinWidth="90">
           <ComboBoxItem Content="SRT" Tag="srt"/><ComboBoxItem Content="ASS" Tag="ass"/>

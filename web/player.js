@@ -28,7 +28,7 @@ export function attachPlayer(root, data) {
 
   function seekTo(ms) {
     if (state.player && state.playerReady) {
-      state.player.seekTo(ms / 1000 + 0.01, true);
+      state.player.seekTo(Math.max(0, ms / 1000 - state.offset + 0.01), true);
       if (state.player.getPlayerState() !== 1) state.player.playVideo();
     } else {
       syncTo(ms);
@@ -51,6 +51,10 @@ export function attachPlayer(root, data) {
     return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}.${String(ms % 1000).padStart(3, "0")}`;
   }
 
+  function translation(cue) {
+    return cue.trans || (state.mode === "trans" ? cue.orig : "");
+  }
+
   function updateLocalCaptions() {
     const element = $("#localCaptions");
     const previous = element.getAttribute("src");
@@ -61,7 +65,8 @@ export function attachPlayer(root, data) {
     for (const [i, cue] of cues.entries()) {
       const lines = [];
       if (state.mode !== "trans" && cue.orig) lines.push(escape(cue.orig));
-      if (state.mode !== "orig" && cue.trans) lines.push(`<c.yellow>${escape(cue.trans)}</c>`);
+      const translated = translation(cue);
+      if (state.mode !== "orig" && translated) lines.push(`<c.yellow>${escape(translated)}</c>`);
       const start = Math.max(0, cue.start - offset);
       // Match the overlay's short hold at the end of a line without overlapping the next.
       const end = Math.min(cue.end + 220, cues[i + 1]?.start ?? Infinity) - offset;
@@ -220,17 +225,15 @@ export function attachPlayer(root, data) {
 
     if (!visible) {
       if (state.cueIdx !== -1) {
-        state.cueIdx = -1;
+        markActive(-1);
         $("#subOrig").textContent = "";
         $("#subTrans").textContent = "";
         state.wordSpans = [];
-        markActive(-1);
       }
       return;
     }
 
     if (i !== state.cueIdx) {
-      state.cueIdx = i;
       state.wordIdx = -1;
       paintCue(cue);
       markActive(i);
@@ -241,31 +244,33 @@ export function attachPlayer(root, data) {
   function paintCue(cue) {
     const orig = $("#subOrig");
     const trans = $("#subTrans");
-    const lang = (state.data.lang.detected || "").split("_")[0];
-    const noSpace = ["ja", "zh", "th", "yue"].includes(lang);
-
+    // Preserve the exact punctuation and spaces used in the exported subtitle.
+    const text = cue.orig || "";
     orig.textContent = "";
     state.wordSpans = [];
-
-    if (cue.words && cue.words.length > 1) {
-      cue.words.forEach((w, k) => {
-        const sp = document.createElement("span");
-        sp.className = "w";
-        sp.textContent = w.t;
-        orig.appendChild(sp);
-        state.wordSpans.push(sp);
-        if (!noSpace && k < cue.words.length - 1) orig.appendChild(document.createTextNode(" "));
-      });
-    } else {
-      orig.textContent = cue.orig || "";
+    let position = 0;
+    for (const word of cue.words || []) {
+      const start = text.indexOf(word.t, position);
+      if (start < 0) {
+        state.wordSpans = [];
+        break;
+      }
+      const span = document.createElement("span");
+      span.className = "w";
+      span.textContent = word.t;
+      orig.append(text.slice(position, start), span);
+      state.wordSpans.push(span);
+      position = start + word.t.length;
     }
+    if (state.wordSpans.length) orig.append(text.slice(position));
+    else orig.textContent = text;
 
-    trans.textContent = cue.trans || "";
+    trans.textContent = translation(cue);
     orig.classList.remove("pop");
     trans.classList.remove("pop");
     void orig.offsetWidth;
     orig.classList.add("pop");
-    if (cue.trans) trans.classList.add("pop");
+    if (trans.textContent) trans.classList.add("pop");
   }
 
   function paintWords(ms) {
@@ -282,10 +287,12 @@ export function attachPlayer(root, data) {
   }
 
   function markActive(i) {
-    items.forEach((el, k) => el.classList.toggle("active", k === i));
-    if (i < 0) return;
+    items[state.cueIdx]?.classList.remove("active");
+    state.cueIdx = i;
     const el = items[i];
     if (!el) return;
+    el.classList.add("active");
+    if (el.hidden) return;
     const list = $("#cueList");
     const top = el.offsetTop - list.offsetTop;
     const view = list.scrollTop;
@@ -347,8 +354,10 @@ export function attachPlayer(root, data) {
     openLocalMedia, seekTo, toggleFullscreen,
     pause() { if (state.playerReady) state.player.pauseVideo(); },
     setCaptions(mode, offset) {
+      if (mode === state.mode && offset === state.offset) return;
       state.mode = mode;
       state.offset = offset;
+      if (state.cueIdx >= 0) $("#subTrans").textContent = translation(state.data.cues[state.cueIdx]);
       if (!video.hidden) updateLocalCaptions();
     },
     dispose() { listeners.abort(); destroyPlayer(); }

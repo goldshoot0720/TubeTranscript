@@ -222,6 +222,42 @@ def download_audio(job: dict, url: str, workdir: Path, cookies: str = "") -> Pat
 # ---------------------------------------------------------------- 主流程
 
 
+def _caption_timeline(job: dict, data: dict, lang: str, duration: float) -> list[dict]:
+    words = []
+    has_timing = True
+    for word in data.get("words") or []:
+        text = (word.get("punctuated_word") or word.get("text") or "").strip()
+        if not text:
+            continue
+        start, end = word.get("start"), word.get("end")
+        if (not isinstance(start, int) or not isinstance(end, int) or start < 0 or end < start
+                or (words and has_timing and start < words[-1]["s"])):
+            has_timing = False
+        words.append({"t": text, "s": start, "e": end})
+    if words and has_timing:
+        return subs.segment(words, lang)
+
+    _log(job, "缺少完整的詞級時間戳，依句子長度估算時間。", "warn")
+    text = data.get("text") or subs.join_words(words, lang)
+    return subs.cues_from_text(text, int((duration or 60) * 1000), lang)
+
+
+def _translate_captions(job: dict, cues: list[dict], lang_code: str, target: str) -> None:
+    # 6 翻譯（以整句為單位，再依時間分配給子字幕）
+    _set(job, step=5, progress=92)
+    _log(job, f"翻譯為 {'繁體' if target == 'zh-TW' else '簡體'}中文…")
+    texts = list(dict.fromkeys(c.get("sent_text") or c["orig"] for c in cues))
+    _log(job, f"共 {len(texts)} 個句子待翻譯")
+
+    def on_progress(done: int, total: int) -> None:
+        _set(job, progress=92 + 6.5 * (done / max(1, total)))
+
+    trans, warnings = subs.translate_texts(texts, lang_code, target, on_progress)
+    for warning in warnings:
+        _log(job, warning, "warn")
+    subs.apply_translations(cues, texts, trans)
+
+
 def run_pipeline(job: dict, req: dict) -> None:
     workdir = job["workdir"]
     url = req["url"]
@@ -261,58 +297,22 @@ def run_pipeline(job: dict, req: dict) -> None:
             data = client.wait(tid, recognition_progress)
         used_model = data.get("speech_model_used") or ""
         _log(job, f"語音辨識完成（{used_model}）" if used_model else "語音辨識完成")
-        duration = meta["duration"] or int(data.get("audio_duration") or 0)
+        duration = meta["duration"] or data.get("audio_duration") or 0
 
         detected = data.get("language_code") or (src if src != "auto" else "en")
-        lang_code = detected.split("_")[0]
+        lang_code = re.split(r"[-_]", detected, maxsplit=1)[0].lower()
         if src in ("en", "ja", "ko") and detected and lang_code != src:
             _log(job, f"注意：偵測到的語言是 {detected}，與指定語言不同", "warn")
 
         # 5 切句
         _set(job, step=4, progress=90)
         _log(job, "切分字幕時間軸…")
-        words = [
-            {
-                "t": (w.get("punctuated_word") or w.get("text") or "").strip(),
-                "s": int(w.get("start") or 0),
-                "e": int(w.get("end") or 0),
-            }
-            for w in (data.get("words") or [])
-            if (w.get("text") or "").strip()
-        ]
-        if words:
-            cues = subs.segment(words, lang_code)
-        else:
-            cues = subs.cues_from_text(
-                data.get("text") or "",
-                int((data.get("audio_duration") or meta["duration"] or 60) * 1000),
-                lang_code,
-            )
-            _log(job, "此語言沒有詞級時間戳，改用句子均分時間", "warn")
+        cues = _caption_timeline(job, data, lang_code, duration)
         if not cues:
             raise PipelineError("沒有辨識到任何語音內容（可能是純音樂或無人聲）。")
         _log(job, f"切成 {len(cues)} 句字幕")
 
-        # 6 翻譯（以整句為單位，再依時間分配給子字幕）
-        _set(job, step=5, progress=92)
-        _log(job, f"翻譯為 {'繁體' if target == 'zh-TW' else '簡體'}中文…")
-        texts: list[str] = []
-        seen: set[str] = set()
-        for c in cues:
-            key = c.get("sent_text") or c["orig"]
-            if key and key not in seen:
-                seen.add(key)
-                texts.append(key)
-        _log(job, f"共 {len(texts)} 個句子待翻譯")
-
-        def on_progress(done: int, total: int) -> None:
-            _set(job, progress=92 + 6.5 * (done / max(1, total)))
-
-        trans, warnings = subs.translate_texts(texts, lang_code, target, on_progress)
-        for w in warnings:
-            _log(job, w, "warn")
-        subs.apply_translations(cues, texts, trans)
-
+        _translate_captions(job, cues, lang_code, target)
         title_trans = ""
         try:
             tt, _ = subs.translate_texts([meta["title"]], lang_code, target)
@@ -336,7 +336,7 @@ def run_pipeline(job: dict, req: dict) -> None:
             "cues": cues,
             "stats": {
                 "cues": len(cues),
-                "words": len(words),
+                "words": sum(len(c["words"]) for c in cues),
                 "translated": sum(1 for c in cues if c.get("trans")),
                 "duration": duration,
             },

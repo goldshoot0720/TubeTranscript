@@ -7,13 +7,7 @@ from unittest.mock import patch
 import requests
 
 from assemblyai_client import AssemblyAI, AssemblyAIError
-
-
-def response(data, status=200):
-    result = requests.Response()
-    result.status_code = status
-    result._content = json.dumps(data).encode()
-    return result
+from tests import response
 
 
 class TranscriptionTests(unittest.TestCase):

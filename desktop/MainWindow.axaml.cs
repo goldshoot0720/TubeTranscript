@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -23,9 +24,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializePreview();
+        HistorySearch.TextChanged += (_, _) => FilterHistory();
         Verify.IsEnabled = false;
         Opened += async (_, _) => await Task.WhenAll(ConnectAsync(), RestoreCachedKeyAsync());
-        Closed += (_, _) => { lifetime.Cancel(); service.Dispose(); };
+        Closed += (_, _) => { sampleTimer.Stop(); lifetime.Cancel(); service.Dispose(); };
         KeyInput.TextChanged += (_, _) => KeyHint.IsVisible = false;
     }
 
@@ -42,7 +45,7 @@ public partial class MainWindow : Window
             toolsReady = missing.Count == 0;
             Generate.IsEnabled = toolsReady;
             HealthText.Text = toolsReady ? "本機服務已就緒" : "缺少影音處理工具";
-            if (toolsReady) HealthDot.Fill = Brush.Parse("#9AE6AC");
+            if (toolsReady) HealthDot.Fill = Brush.Parse("#17B885");
             else SetNotice($"請安裝 {string.Join("、", missing)} 後重新開啟 App。");
             await LoadHistoryAsync();
         }
@@ -57,12 +60,15 @@ public partial class MainWindow : Window
 
     private void SetPage(bool history)
     {
+        PageScroll.ScrollToHome();
+        if (history) SetPlaying(false);
+        HistorySearch.IsVisible = history;
         NewPage.IsVisible = !history;
         HistoryPage.IsVisible = history;
         HistoryNav.Classes.Set("active", history);
         NewNav.Classes.Set("active", !history);
         Heading.Text = history ? "最近紀錄" : "雙語字幕工作室";
-        Subheading.Text = history ? "選擇已完成的影片，播放或匯出雙語字幕。" : "新增轉錄，或繼續上次的字幕校閱。";
+        Subheading.Text = history ? "選擇已完成的影片，播放或匯出雙語字幕。" : "將 YouTube 影片轉成雙語字幕，逐句校閱並匯出字幕檔。";
         if (toolsReady) SetNotice("");
     }
 
@@ -72,6 +78,48 @@ public partial class MainWindow : Window
     {
         SetPage(true);
         if (connected) await LoadHistoryAsync();
+        else FilterHistory();
+    }
+
+    private void AdvancedClicked(object? sender, RoutedEventArgs e)
+    {
+        AdvancedOptions.IsVisible = !AdvancedOptions.IsVisible;
+        Advanced.Content = AdvancedOptions.IsVisible ? "收合進階選項" : "進階選項";
+    }
+
+    private async void PasteClicked(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var text = Clipboard == null ? null : await Clipboard.TryGetTextAsync();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                UrlInput.Text = text.Trim();
+                if (toolsReady) SetNotice("");
+            }
+            else SetNotice("剪貼簿沒有文字，請貼上影片網址。");
+        }
+        catch (Exception) { SetNotice("無法讀取剪貼簿，請直接在網址欄貼上。"); }
+        UrlInput.Focus();
+    }
+
+    private async void GetKeyClicked(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (await Launcher.LaunchUriAsync(new Uri("https://www.assemblyai.com/dashboard/signup"))) return;
+        }
+        catch (Exception ex) { SetNotice(ex.Message); return; }
+        SetNotice("無法開啟瀏覽器，請前往 www.assemblyai.com 取得金鑰。");
+    }
+
+    private void FilterHistory()
+    {
+        var query = HistorySearch.Text?.Trim() ?? "";
+        foreach (var item in HistoryItems.Children)
+            item.IsVisible = item.Tag?.ToString()?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+        NoHistory.IsVisible = !HistoryItems.Children.Any(item => item.IsVisible);
+        NoHistory.Text = query.Length > 0 ? "找不到符合的影片，請試試其他關鍵字。" : "尚無字幕紀錄";
     }
 
     private async Task LoadHistoryAsync()
@@ -80,8 +128,6 @@ public partial class MainWindow : Window
         {
             var history = await service.GetAsync("api/jobs", lifetime.Token);
             HistoryItems.Children.Clear();
-            if (history.GetArrayLength() == 0)
-                HistoryItems.Children.Add(new TextBlock { Text = "尚無完成的字幕。", Margin = new Thickness(0, 8) });
             foreach (var entry in history.EnumerateArray())
             {
                 string id = entry.GetProperty("id").ToString();
@@ -89,13 +135,15 @@ public partial class MainWindow : Window
                 var row = new StackPanel { Spacing = 5 };
                 row.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
                 row.Children.Add(new TextBlock { Text = $"{entry.GetProperty("cues")} 句  ·  {entry.GetProperty("created")}",
-                    FontSize = 12, Foreground = Brush.Parse("#536969") });
+                    FontSize = 12, Foreground = Brush.Parse("#63728A") });
                 var button = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(13, 10) };
+                button.Tag = title + " " + entry.GetProperty("title_trans").ToString();
                 AutomationProperties.SetName(button, title);
                 button.Click += (_, _) => OpenResult(id, title);
                 HistoryItems.Children.Add(button);
             }
+            FilterHistory();
             if (history.GetArrayLength() > 0)
             {
                 var latest = history[0];
@@ -104,7 +152,7 @@ public partial class MainWindow : Window
                 featuredId = id;
                 FeaturedTitle.Text = latest.GetProperty("title").ToString();
                 var duration = TimeSpan.FromSeconds(latest.GetProperty("duration").GetDouble());
-                FeaturedMeta.Text = $"{(int)duration.TotalMinutes}:{duration.Seconds:00}  ·  {latest.GetProperty("cues")} 句字幕";
+                FeaturedMeta.Text = $"{(int)duration.TotalMinutes}:{duration.Seconds:00}  ·  {latest.GetProperty("cues")} 句字幕  ·  {latest.GetProperty("created")}";
                 FeaturedOpen.IsVisible = true;
                 (FeaturedImage.Source as IDisposable)?.Dispose();
                 FeaturedImage.Source = null;
@@ -116,7 +164,7 @@ public partial class MainWindow : Window
                     {
                         var bytes = await Images.GetByteArrayAsync(uri, lifetime.Token);
                         using var stream = new MemoryStream(bytes, writable: false);
-                        if (featuredId == id) FeaturedImage.Source = Bitmap.DecodeToWidth(stream, 900);
+                        if (featuredId == id) FeaturedImage.Source = Bitmap.DecodeToWidth(stream, 240);
                     }
                     catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or ArgumentException) { }
                 }
@@ -163,7 +211,9 @@ public partial class MainWindow : Window
         SetNotice("");
         ShowResult.IsVisible = false;
         Form.IsEnabled = false;
+        SetPlaying(false);
         ProgressCard.IsVisible = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ProgressCard.BringIntoView(), Avalonia.Threading.DispatcherPriority.Loaded);
         Progress.Value = 0;
         ProgressText.Text = "正在建立任務…";
         ProgressDetail.Text = "";

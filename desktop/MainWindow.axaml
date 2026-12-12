@@ -1,119 +1,191 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="TubeTranscript.MainWindow" Title="TubeTranscript" Width="1120" Height="785"
+        x:Class="TubeTranscript.MainWindow" Title="TubeTranscript" Width="1150" Height="820"
         MinWidth="780" MinHeight="540" WindowStartupLocation="CenterScreen">
   <Grid RowDefinitions="Auto,*">
-    <Border Background="#202524" Padding="26,13">
-      <Grid ColumnDefinitions="Auto,*,Auto,20,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
-          <Border Background="#FFD477" Width="32" Height="32" CornerRadius="8">
-            <PathIcon Width="20" Height="20" Foreground="#252826" Data="M1 10 H4 V16 H1 Z M6 6 H9 V20 H6 Z M11 2 H14 V24 H11 Z M16 7 H19 V19 H16 Z M21 10 H24 V16 H21 Z"/>
+    <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="32,0">
+      <Grid ColumnDefinitions="Auto,46,Auto,*,Auto" Height="66" MaxWidth="1176">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Background="{StaticResource Blue}" Width="35" Height="35" CornerRadius="10">
+            <PathIcon Width="21" Height="21" Foreground="White" Data="{StaticResource Wave}"/>
           </Border>
-          <TextBlock Text="TubeTranscript" Foreground="#F6F6ED" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock Text="TubeTranscript" FontSize="21" FontWeight="Bold" LetterSpacing="-0.6" VerticalAlignment="Center"/>
         </StackPanel>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5">
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
           <Button Name="NewNav" Classes="nav active" Content="字幕工作室" Click="NewClicked"/>
           <Button Name="HistoryNav" Classes="nav" Content="最近紀錄" Click="HistoryClicked"/>
         </StackPanel>
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-          <Ellipse Name="HealthDot" Width="7" Height="7" Fill="#E4BD7F"/>
-          <TextBlock Name="HealthText" Text="啟動服務中…" Foreground="#DAE3D9" FontSize="12" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+          <Ellipse Name="HealthDot" Width="8" Height="8" Fill="#ECA334"/>
+          <TextBlock Name="HealthText" Text="啟動服務中…" Classes="muted" FontSize="13" VerticalAlignment="Center"/>
         </StackPanel>
       </Grid>
     </Border>
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="34,27,34,30" Spacing="18" MaxWidth="1240">
+    <ScrollViewer Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="32,26,32,22" Spacing="20" MaxWidth="1176">
         <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Spacing="4">
-            <TextBlock Name="Heading" Text="雙語字幕工作室" FontSize="34" FontWeight="Bold"/>
-            <TextBlock Name="Subheading" Classes="muted" Text="新增轉錄，或繼續上次的字幕校閱。" TextWrapping="Wrap"/>
+          <StackPanel Spacing="5">
+            <TextBlock Name="Heading" Text="雙語字幕工作室" FontSize="32" FontWeight="Bold"/>
+            <TextBlock Name="Subheading" Classes="muted" Text="將 YouTube 影片轉成雙語字幕，逐句校閱並匯出字幕檔。" TextWrapping="Wrap"/>
           </StackPanel>
+          <TextBox Grid.Column="1" Name="HistorySearch" Width="250" VerticalAlignment="Center" IsVisible="False"
+                   Watermark="搜尋影片名稱" AutomationProperties.Name="搜尋影片名稱"/>
         </Grid>
-        <Grid Name="NewPage" ColumnDefinitions="5*,20,6*">
-          <StackPanel Spacing="13">
-            <Border Background="#272E2D" CornerRadius="12" ClipToBounds="True">
-              <Grid RowDefinitions="Auto,Auto">
-                <Grid Height="176" ClipToBounds="True" Background="#37413E">
-                  <PathIcon Width="98" Height="68" Foreground="#707C71" Data="M1 10 H4 V16 H1 Z M6 6 H9 V20 H6 Z M11 2 H14 V24 H11 Z M16 7 H19 V19 H16 Z M21 10 H24 V16 H21 Z"/>
-                  <Image Name="FeaturedImage" Stretch="UniformToFill"/>
-                  <Border VerticalAlignment="Bottom" Height="44">
-                    <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                      <GradientStop Offset="0" Color="#00272E2D"/><GradientStop Offset="1" Color="#FF272E2D"/>
-                    </LinearGradientBrush></Border.Background>
-                  </Border>
-                </Grid>
-                <StackPanel Grid.Row="1" Margin="21,2,21,21" Spacing="9">
-                  <TextBlock Text="上次完成" FontSize="13" Foreground="#F6D28B" FontWeight="SemiBold"/>
-                  <TextBlock Name="FeaturedTitle" Text="尚無字幕紀錄" FontSize="21" Foreground="#FAF8F0"
-                             FontWeight="Bold" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock Name="FeaturedMeta" Text="完成第一段轉錄後，影片會出現在這裡。" Foreground="#CCD2CA" FontSize="13" TextWrapping="Wrap"/>
-                  <Button Name="FeaturedOpen" Classes="action" Margin="0,7,0,0" IsVisible="False" Content="開啟字幕播放器  →" Click="FeaturedClicked"/>
+        <TextBlock Name="Notice" IsVisible="False" Foreground="#BB3245" TextWrapping="Wrap"/>
+        <StackPanel Name="NewPage" Spacing="17">
+          <Grid ColumnDefinitions="0.9*,20,1.1*">
+            <Border Classes="card">
+              <Grid Name="Form" RowDefinitions="Auto,*,Auto">
+                <StackPanel Spacing="14">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                      <PathIcon Foreground="{StaticResource Blue}" Width="19" Height="19" Data="M2 0H12L18 6V22H2Z M4 2V20H16V8H10V2Z M12 3V6H15Z M6 11H14V13H6Z M6 15H12V17H6Z"/>
+                      <TextBlock Classes="section" Text="新增轉錄"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="link" Foreground="{StaticResource Muted}" Click="AdvancedClicked" Name="Advanced" Content="進階選項"/>
+                  </Grid>
+                  <StackPanel Spacing="7">
+                    <TextBlock Classes="label" Text="YouTube 影片網址"/>
+                    <TextBox Name="UrlInput" AutomationProperties.Name="YouTube 影片網址" Watermark="貼上 YouTube 影片連結">
+                      <TextBox.InnerLeftContent>
+                        <Border Background="#FF253B" CornerRadius="5" Width="21" Height="15" Margin="12,0,0,0" VerticalAlignment="Center">
+                          <PathIcon Width="7" Height="8" Foreground="White" Data="M0 0L7 4L0 8Z"/>
+                        </Border>
+                      </TextBox.InnerLeftContent>
+                      <TextBox.InnerRightContent>
+                        <Button Margin="0,0,6,0" Padding="10,5" FontSize="13" Content="貼上" Click="PasteClicked"/>
+                      </TextBox.InnerRightContent>
+                    </TextBox>
+                  </StackPanel>
+                  <Grid ColumnDefinitions="*,32,*">
+                    <StackPanel Spacing="7">
+                      <TextBlock Classes="label" Text="來源語言"/>
+                      <ComboBox Name="SourceLang" AutomationProperties.Name="來源語言" SelectedIndex="0">
+                        <ComboBoxItem Content="自動偵測" Tag="auto"/><ComboBoxItem Content="英文" Tag="en"/>
+                        <ComboBoxItem Content="日文" Tag="ja"/><ComboBoxItem Content="韓文" Tag="ko"/>
+                      </ComboBox>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Classes="muted" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Text="→"/>
+                    <StackPanel Grid.Column="2" Spacing="7">
+                      <TextBlock Classes="label" Text="中文字幕"/>
+                      <ComboBox Name="TargetLang" AutomationProperties.Name="中文字幕" SelectedIndex="0">
+                        <ComboBoxItem Content="繁體中文" Tag="zh-TW"/><ComboBoxItem Content="簡體中文" Tag="zh-CN"/>
+                      </ComboBox>
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Classes="label" Text="AssemblyAI API Key" VerticalAlignment="Center"/>
+                      <Button Classes="link" Grid.Column="1" Content="取得金鑰 ↗" Click="GetKeyClicked"/>
+                    </Grid>
+                    <TextBox Name="KeyInput" AutomationProperties.Name="AssemblyAI API Key" PasswordChar="●" Watermark="輸入你的 API Key">
+                      <TextBox.InnerRightContent>
+                        <Button Name="Verify" Classes="link" Margin="0,0,8,0" Content="驗證" Click="VerifyClicked"/>
+                      </TextBox.InnerRightContent>
+                    </TextBox>
+                    <StackPanel Name="CacheActions" Orientation="Horizontal" Spacing="8" IsEnabled="False">
+                      <Button Name="RememberKey" Classes="link" Content="永久記住" Click="RememberKeyClicked"/>
+                      <Button Name="ForgetKey" Classes="link" Content="清除已儲存金鑰" Click="ForgetKeyClicked" IsVisible="False"/>
+                    </StackPanel>
+                    <TextBlock Name="CacheHint" Classes="muted" FontSize="12" Text="可將金鑰儲存在這台 Mac 的鑰匙圈。" TextWrapping="Wrap"/>
+                    <TextBlock Name="KeyHint" Classes="muted" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <StackPanel Name="AdvancedOptions" Spacing="6" IsVisible="False">
+                    <TextBlock Classes="label" Text="需要登入時，讀取瀏覽器 Cookies" TextWrapping="Wrap"/>
+                    <ComboBox Name="Cookies" AutomationProperties.Name="瀏覽器 Cookies" SelectedIndex="0">
+                      <ComboBoxItem Content="不使用" Tag=""/><ComboBoxItem Content="Chrome" Tag="chrome"/>
+                      <ComboBoxItem Content="Safari" Tag="safari"/><ComboBoxItem Content="Edge" Tag="edge"/>
+                      <ComboBoxItem Content="Firefox" Tag="firefox"/><ComboBoxItem Content="Brave" Tag="brave"/>
+                    </ComboBox>
+                  </StackPanel>
                 </StackPanel>
+                <Button Name="Generate" Grid.Row="2" Classes="action" Margin="0,16,0,0" Height="46" AutomationProperties.Name="產生雙語字幕"
+                        HorizontalAlignment="Stretch" Click="GenerateClicked" IsEnabled="False">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <PathIcon Width="18" Height="18" Foreground="White" Data="{StaticResource Wave}"/>
+                    <TextBlock Text="產生雙語字幕" FontSize="16" FontWeight="SemiBold"/>
+                  </StackPanel>
+                </Button>
               </Grid>
             </Border>
-          </StackPanel>
-          <StackPanel Grid.Column="2" Spacing="14">
-          <Border Classes="card">
-            <StackPanel Name="Form" Spacing="14">
-              <TextBlock Text="轉錄設定" FontSize="20" FontWeight="Bold"/>
-              <StackPanel Spacing="6">
-                <TextBlock Classes="label" Text="YouTube 影片網址"/>
-                <TextBox Name="UrlInput" AutomationProperties.Name="YouTube 影片網址" Watermark="https://www.youtube.com/watch?v=…"/>
-              </StackPanel>
-              <StackPanel Spacing="6">
-                <TextBlock Classes="label" Text="AssemblyAI API Key"/>
+            <Border Grid.Column="2" Classes="card" VerticalAlignment="Top">
+              <Grid RowDefinitions="Auto,16,Auto,14,Auto">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBox Name="KeyInput" AutomationProperties.Name="AssemblyAI API Key" PasswordChar="●" Watermark="輸入 API Key"/>
-                  <Button Name="Verify" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Stretch" Content="驗證" Click="VerifyClicked"/>
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <PathIcon Foreground="{StaticResource Blue}" Width="20" Height="19" Data="M0 0H22V18H0Z M2 2V16H20V2Z M9 5L15 9L9 13Z"/>
+                    <TextBlock Classes="section" Text="字幕預覽"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="{StaticResource Wash}" CornerRadius="9" Padding="3">
+                    <StackPanel Orientation="Horizontal">
+                      <Button Name="Both" Classes="mode active" Content="雙語" Click="ModeClicked"/>
+                      <Button Name="Original" Classes="mode" Content="原文" Click="ModeClicked"/>
+                      <Button Name="Translation" Classes="mode" Content="譯文" Click="ModeClicked"/>
+                    </StackPanel>
+                  </Border>
                 </Grid>
-                <StackPanel Name="CacheActions" Orientation="Horizontal" Spacing="8" IsEnabled="False">
-                  <Button Name="RememberKey" Content="永久記住" Click="RememberKeyClicked"/>
-                  <Button Name="ForgetKey" Content="清除已儲存金鑰" Click="ForgetKeyClicked" IsVisible="False"/>
-                </StackPanel>
-                <TextBlock Name="CacheHint" Classes="muted" FontSize="12" Text="可將金鑰儲存在這台 Mac 的鑰匙圈。" TextWrapping="Wrap"/>
-                <TextBlock Name="KeyHint" Classes="muted" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
-              </StackPanel>
-              <Grid ColumnDefinitions="*,16,*">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="label" Text="來源語言"/>
-                  <ComboBox Name="SourceLang" AutomationProperties.Name="來源語言" SelectedIndex="0">
-                    <ComboBoxItem Content="自動偵測" Tag="auto"/><ComboBoxItem Content="英文" Tag="en"/>
-                    <ComboBoxItem Content="日文" Tag="ja"/><ComboBoxItem Content="韓文" Tag="ko"/>
-                  </ComboBox>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="6">
-                  <TextBlock Classes="label" Text="中文字幕"/>
-                  <ComboBox Name="TargetLang" AutomationProperties.Name="中文字幕" SelectedIndex="0">
-                    <ComboBoxItem Content="繁體中文" Tag="zh-TW"/><ComboBoxItem Content="簡體中文" Tag="zh-CN"/>
-                  </ComboBox>
-                </StackPanel>
+                <Border Grid.Row="2" CornerRadius="11" ClipToBounds="True">
+                  <Grid>
+                    <Image Source="/Assets/coast.webp" Stretch="Uniform"/>
+                    <Border>
+                      <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,50%" EndPoint="0%,100%">
+                          <GradientStop Offset="0" Color="#0005112B"/><GradientStop Offset="1" Color="#AA05112B"/>
+                        </LinearGradientBrush>
+                      </Border.Background>
+                    </Border>
+                    <Border Background="#AA081E42" VerticalAlignment="Top" HorizontalAlignment="Left" CornerRadius="6" Margin="12" Padding="9,4">
+                      <TextBlock Text="範例" Foreground="White" FontSize="12"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Bottom" Margin="10,0,10,19" Spacing="3">
+                      <TextBlock Name="OriginalLine" FontSize="17" TextAlignment="Center" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                      <TextBlock Name="TranslatedLine" FontSize="19" TextAlignment="Center" Foreground="#FFDE57" FontWeight="Bold" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+                <Grid Grid.Row="4" ColumnDefinitions="Auto,12,*,12,Auto">
+                  <Button Name="PreviewToggle" Classes="action" Width="36" Height="36" Padding="0" CornerRadius="18" Click="PlayClicked" AutomationProperties.Name="播放字幕範例">
+                    <PathIcon Name="PlayIcon" Width="14" Height="16" Foreground="White" Data="M0 0L14 8L0 16Z"/>
+                  </Button>
+                  <Slider Grid.Column="2" Name="Playhead" Minimum="0" SmallChange="0.1" LargeChange="1" VerticalAlignment="Center"
+                          Foreground="{StaticResource Blue}" AutomationProperties.Name="範例時間軸"/>
+                  <TextBlock Grid.Column="4" Name="SampleTime" VerticalAlignment="Center" Classes="muted" FontSize="13"/>
+                </Grid>
               </Grid>
-              <Expander Header="進階選項" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="label" Text="需要登入時，讀取瀏覽器 Cookies"/>
-                  <ComboBox Name="Cookies" AutomationProperties.Name="瀏覽器 Cookies" SelectedIndex="0">
-                    <ComboBoxItem Content="不使用" Tag=""/><ComboBoxItem Content="Chrome" Tag="chrome"/>
-                    <ComboBoxItem Content="Safari" Tag="safari"/><ComboBoxItem Content="Edge" Tag="edge"/>
-                    <ComboBoxItem Content="Firefox" Tag="firefox"/><ComboBoxItem Content="Brave" Tag="brave"/>
-                  </ComboBox>
-                </StackPanel>
-              </Expander>
-              <Button Name="Generate" Classes="action" Content="產生雙語字幕  →" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="GenerateClicked" IsEnabled="False"/>
-            </StackPanel>
-          </Border>
+            </Border>
+          </Grid>
           <Border Name="ProgressCard" Classes="card" IsVisible="False" Padding="21,17">
             <StackPanel Spacing="8">
               <TextBlock Name="ProgressText" FontWeight="SemiBold" TextWrapping="Wrap"/>
-              <ProgressBar Name="Progress" Minimum="0" Maximum="100" Height="5"/>
+              <ProgressBar Name="Progress" Minimum="0" Maximum="100" Height="5" Foreground="{StaticResource Blue}"/>
               <TextBlock Name="ProgressDetail" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
               <Button Name="ShowResult" IsVisible="False" Content="開啟字幕播放器" Click="ShowResultClicked"/>
             </StackPanel>
           </Border>
+          <Grid ColumnDefinitions="*,Auto" Margin="0,5,0,0">
+            <TextBlock Classes="section" Text="最近紀錄"/>
+            <Button Grid.Column="1" Classes="link" Content="查看全部  ›" Click="HistoryClicked"/>
+          </Grid>
+          <Border Classes="card" Padding="16,12">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="100" Height="56" Background="{StaticResource Wash}" CornerRadius="7" ClipToBounds="True">
+                <Grid>
+                  <PathIcon Width="23" Height="23" Data="{StaticResource Wave}" Foreground="{StaticResource Muted}"/>
+                  <Image Name="FeaturedImage" Stretch="UniformToFill"/>
+                </Grid>
+              </Border>
+              <StackPanel Grid.Column="1" Margin="16,0" Spacing="5" VerticalAlignment="Center">
+                <TextBlock Name="FeaturedTitle" Text="尚無字幕紀錄" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Name="FeaturedMeta" Text="完成轉錄後，影片會出現在這裡。" Classes="muted" FontSize="13" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <Button Grid.Column="2" Name="FeaturedOpen" Classes="link" IsVisible="False" Content="繼續校閱  ›" Click="FeaturedClicked"/>
+            </Grid>
+          </Border>
         </StackPanel>
-        </Grid>
         <Border Name="HistoryPage" Classes="card" IsVisible="False">
-          <StackPanel Name="HistoryItems" Spacing="9"/>
+          <StackPanel Spacing="8">
+            <TextBlock Name="NoHistory" Classes="muted" Text="尚無字幕紀錄" IsVisible="False"/>
+            <StackPanel Name="HistoryItems" Spacing="8"/>
+          </StackPanel>
         </Border>
-        <TextBlock Name="Notice" IsVisible="False" Foreground="#934226" TextWrapping="Wrap"/>
       </StackPanel>
     </ScrollViewer>
   </Grid>

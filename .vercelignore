@@ -3,6 +3,7 @@
 !web/
 !web/*.js
 !web/*.jsx
+!web/sample.json
 !web/package*.json
 web/node_modules/
 !static/

@@ -49,7 +49,8 @@ export function TranscriptionForm({ busy, onStart, onContinueLocal, active = tru
     event.preventDefault();
     if (busy) return;
     const video = url.trim();
-    const parsed = URL.canParse(video) && new URL(video);
+    let parsed;
+    try { parsed = new URL(video); } catch { /* Show the same hint for invalid URLs and unsupported hosts. */ }
     if (!parsed || !/^https?:$/.test(parsed.protocol) || !/(^|\.)(youtube\.com|youtu\.be)$/.test(parsed.hostname)) {
       urlField.current.setCustomValidity("請輸入完整的 YouTube 影片網址。");
       urlField.current.reportValidity();
