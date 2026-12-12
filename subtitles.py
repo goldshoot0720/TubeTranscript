@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -271,49 +272,31 @@ def _split_clauses(words: Sequence[dict]) -> list[list[dict]]:
     return out
 
 
-def _pack(words: Sequence[dict], lang: str, max_chars: int, max_dur: int) -> list[list[dict]]:
-    out: list[list[dict]] = []
-    cur: list[dict] = []
-    size = 0
-    for w in words:
-        wl = len(w["t"]) + (0 if lang in NO_SPACE_LANGS else 1)
-        if cur and (size + wl > max_chars or w["e"] - cur[0]["s"] > max_dur):
-            out.append(cur)
-            cur, size = [], 0
-        cur.append(w)
-        size += wl
-    if cur:
-        out.append(cur)
-    return out
-
-
 def _pack_clauses(
     clauses: Sequence[Sequence[dict]], lang: str, max_chars: int, max_dur: int
 ) -> list[list[dict]]:
-    """以子句為單位貪心合併，盡量在逗號處斷行；單一子句過長才硬切。"""
+    """先按子句合併，遇到超長子句才逐詞切分。"""
     out: list[list[dict]] = []
     cur: list[dict] = []
-    size = 0
 
-    def flush() -> None:
-        nonlocal cur, size
-        if cur:
-            out.append(cur)
-        cur, size = [], 0
+    def fits(words: Sequence[dict]) -> bool:
+        return (words[-1]["e"] - words[0]["s"] <= max_dur
+                and len(_clean(join_words(words, lang), lang)) <= max_chars)
 
     for clause in clauses:
-        text = join_words(clause, lang)
-        csize = len(text) + (0 if lang in NO_SPACE_LANGS else 1)
-        if csize > max_chars:
-            flush()
-            out.extend(_pack(clause, lang, max_chars, max_dur))
+        if cur and not fits([*cur, *clause]):
+            out.append(cur)
+            cur = []
+        if fits(clause):
+            cur.extend(clause)
             continue
-        dur = (clause[-1]["e"] - (cur[0]["s"] if cur else clause[0]["s"]))
-        if cur and (size + csize > max_chars or dur > max_dur):
-            flush()
-        cur.extend(clause)
-        size += csize
-    flush()
+        for word in clause:
+            if cur and not fits([*cur, word]):
+                out.append(cur)
+                cur = []
+            cur.append(word)
+    if cur:
+        out.append(cur)
     return out
 
 
@@ -341,27 +324,31 @@ def segment(
     for c in cues:
         if merged:
             prev = merged[-1]
+            if c["start"] == prev["start"]:
+                combined = prev["words"] + c["words"]
+                if c["sent"] == prev["sent"]:
+                    merged[-1] = _make(combined, lang, c["sent"], c["sent_text"])
+                else:
+                    merged[-1] = _make(combined, lang)
+                continue
             too_short = (c["end"] - c["start"]) < 650
             close = c["start"] - prev["end"] < 400
             short_text = len(prev["orig"]) < min_chars
-            if (too_short or short_text) and close and len(prev["orig"]) + len(c["orig"]) <= max_chars * 1.4:
-                prev["end"] = c["end"]
-                prev["orig"] = _clean(join_words(prev["words"] + c["words"], lang), lang)
-                prev["words"].extend(c["words"])
-                if prev["sent"] != c["sent"]:
-                    prev["sent"] = -1
-                    prev["sent_text"] = ""
-                continue
+            whole_sentences = (
+                prev["orig"] == prev["sent_text"] and c["orig"] == c["sent_text"]
+            )
+            if (whole_sentences and close and (too_short or short_text)
+                    and c["end"] - prev["start"] <= max_dur):
+                combined = prev["words"] + c["words"]
+                text = _clean(join_words(combined, lang), lang)
+                if len(text) <= max_chars:
+                    merged[-1] = _make(combined, lang, sent_text=text)
+                    continue
         merged.append(c)
 
-    # 去除重疊、保證時間單調
-    for i, c in enumerate(merged):
-        if i + 1 < len(merged):
-            nxt = merged[i + 1]
-            if c["end"] > nxt["start"] - 40:
-                c["end"] = max(c["start"] + 400, nxt["start"] - 40)
-        if c["end"] <= c["start"]:
-            c["end"] = c["start"] + 800
+    # 快速對話時，下一句的開始時間優先於最短顯示時間。
+    for cue, following in zip(merged, merged[1:]):
+        cue["end"] = min(cue["end"], following["start"])
 
     return merged
 
@@ -442,13 +429,17 @@ def cues_from_text(text: str, duration_ms: int, lang: str) -> list[dict]:
     parts = [p.strip() for p in re.split(r"(?<=[.!?。！？])\s*", text or "") if p.strip()]
     if not parts:
         return []
-    total = sum(len(p) for p in parts) or 1
+    # 共用相鄰字幕的邊界，最後一句剛好結束於音訊末端。
+    duration_ms = max(len(parts), duration_ms)
+    total = sum(map(len, parts))
     cues = []
-    t = 0
-    for p in parts:
-        span = int(duration_ms * len(p) / total)
-        cues.append({"start": t, "end": t + max(span, 600), "orig": p, "words": []})
-        t += span
+    start = consumed = 0
+    for i, part in enumerate(parts, 1):
+        consumed += len(part)
+        remaining = len(parts) - i
+        end = min(duration_ms - remaining, max(start + 1, duration_ms * consumed // total))
+        cues.append({"start": start, "end": end, "orig": part, "words": []})
+        start = end
     return cues
 
 
@@ -496,7 +487,7 @@ def to_vtt(cues: Iterable[dict], mode: str = "both") -> str:
         if not lines:
             continue
         out.append(f"{_ts(c['start'], 'vtt')} --> {_ts(c['end'], 'vtt')}")
-        out.append("\n".join(lines))
+        out.append("\n".join(html.escape(line, quote=False) for line in lines))
         out.append("")
     return "\n".join(out)
 
