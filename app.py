@@ -62,6 +62,7 @@ class PipelineError(RuntimeError):
 
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
+_retrying_translations: set[str] = set()
 
 
 def _job_path(job_id: str) -> Path:
@@ -255,7 +256,7 @@ def _caption_timeline(job: dict, data: dict, lang: str, duration: float) -> list
     return subs.cues_from_text(text, int((duration or 60) * 1000), lang)
 
 
-def _translate_captions(job: dict, cues: list[dict], lang_code: str, target: str) -> None:
+def _translate_captions(job: dict, cues: list[dict], lang_code: str, target: str) -> bool:
     # 6 翻譯（以整句為單位，再依時間分配給子字幕）
     _set(job, step=5, progress=92)
     _log(job, f"翻譯為 {'繁體' if target == 'zh-TW' else '簡體'}中文…")
@@ -269,6 +270,27 @@ def _translate_captions(job: dict, cues: list[dict], lang_code: str, target: str
     for warning in warnings:
         _log(job, warning, "warn")
     subs.apply_translations(cues, texts, trans)
+    return not warnings
+
+
+def _result_message(stats: dict) -> str:
+    count = stats["cues"]
+    missing = count - stats["translated"]
+    if missing:
+        return f"已辨識 {count} 句，{missing} 句未翻譯，可在校閱頁補譯。"
+    return f"已翻譯 {count} 句字幕"
+
+
+def _save_result(path: Path, data: dict, *, previous: os.stat_result | None = None) -> None:
+    temp = path.with_suffix(".tmp")
+    try:
+        temp.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+        if previous:
+            # History is sorted by transcription time, including after a retry.
+            os.utime(temp, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def run_pipeline(job: dict, req: dict) -> None:
@@ -323,15 +345,17 @@ def run_pipeline(job: dict, req: dict) -> None:
         cues = _caption_timeline(job, data, lang_code, duration)
         if not cues:
             raise PipelineError("沒有辨識到任何語音內容（可能是純音樂或無人聲）。")
+        cues = subs.recover_gaps(cues, data.get("text") or "", int(duration * 1000), lang_code)
         _log(job, f"切成 {len(cues)} 句字幕")
 
-        _translate_captions(job, cues, lang_code, target)
+        translations_ok = _translate_captions(job, cues, lang_code, target)
         title_trans = ""
-        try:
-            tt, _ = subs.translate_texts([meta["title"]], lang_code, target)
-            title_trans = tt[0] if tt else ""
-        except Exception:
-            pass
+        if translations_ok:
+            try:
+                tt, _ = subs.translate_texts([meta["title"]], lang_code, target)
+                title_trans = tt[0] if tt else ""
+            except Exception:
+                pass
 
         # 完成
         for i, c in enumerate(cues, 1):
@@ -356,11 +380,10 @@ def run_pipeline(job: dict, req: dict) -> None:
             "created": time.strftime("%Y-%m-%d %H:%M"),
         }
         workdir.mkdir(exist_ok=True)
-        temp = workdir / "result.tmp"
-        temp.write_text(json.dumps(result, ensure_ascii=False), "utf-8")
-        temp.replace(workdir / "result.json")
-        _set(job, step=6, progress=100, status="done", message="完成")
-        _log(job, f"完成：{len(cues)} 句雙語字幕")
+        _save_result(workdir / "result.json", result)
+        message = _result_message(result["stats"])
+        _log(job, message, "warn" if result["stats"]["translated"] < len(cues) else "info")
+        _set(job, step=6, progress=100, status="done")
 
     except (PipelineError, AssemblyAIError) as exc:
         _set(job, status="error", error=str(exc), message=str(exc))
@@ -480,7 +503,7 @@ def job_status(job_id: str):
             "step": 6,
             "steps": STEP_NAMES,
             "progress": 100,
-            "message": "完成",
+            "message": _result_message(data["stats"]),
             "logs": [],
             "error": None,
             "title": data["video"].get("title", ""),
@@ -495,6 +518,41 @@ def job_result(job_id: str):
     if not path.exists():
         raise HTTPException(404, "結果尚未完成")
     return JSONResponse(json.loads(path.read_text("utf-8")))
+
+
+@app.post("/api/jobs/{job_id}/retry-translations")
+def retry_translations(job_id: str):
+    path = _job_path(job_id) / "result.json"
+    if not re.fullmatch(r"[a-f0-9]{12}", job_id) or not path.is_file():
+        raise HTTPException(404, "找不到已完成的字幕。")
+    with _jobs_lock:
+        if job_id in _retrying_translations:
+            raise HTTPException(409, "這筆字幕正在補譯，請稍後再試。")
+        _retrying_translations.add(job_id)
+    try:
+        previous = path.stat()
+        data = json.loads(path.read_text("utf-8"))
+        cues = data["cues"]
+        missing = [c for c in cues if not (c.get("trans") or "").strip() and c["orig"].strip()]
+        if not missing:
+            return data
+        # Saved results no longer have the original sentence grouping.
+        texts = list(dict.fromkeys(c["orig"] for c in missing))
+        lang = re.split(r"[-_]", data["lang"]["detected"], maxsplit=1)[0].lower()
+        translated, warnings = subs.translate_texts(texts, lang, data["lang"]["target"])
+        if not any(translated):
+            if warnings and "429" in warnings[0]:
+                raise HTTPException(429, warnings[0])
+            raise HTTPException(502, "未取得譯文，已保留原字幕。請確認連線後再試。")
+        subs.apply_translations(missing, texts, translated)
+        data["stats"]["translated"] = sum(bool((c.get("trans") or "").strip()) for c in cues)
+        _save_result(path, data, previous=previous)
+        if job := _jobs.get(job_id):
+            _log(job, _result_message(data["stats"]))
+        return data
+    finally:
+        with _jobs_lock:
+            _retrying_translations.discard(job_id)
 
 
 @app.get("/api/jobs")

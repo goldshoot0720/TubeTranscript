@@ -232,7 +232,7 @@ public partial class MainWindow : Window
                 if (phase == "done")
                 {
                     resultTitle = status.GetProperty("title").ToString();
-                    ProgressText.Text = "字幕已完成";
+                    ProgressText.Text = "字幕可供校閱";
                     ShowResult.IsVisible = true;
                     OpenResult(currentJob, resultTitle);
                     await LoadHistoryAsync();

@@ -218,6 +218,10 @@ dialog::backdrop { background: #10213f73; }
 .titles p { color: var(--muted); margin-top: 4px; font-size: 14px; }
 .meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--muted); margin-top: 8px; }
 .meta span + span::before { content: ""; display: inline-block; height: 11px; width: 1px; background: var(--border); margin-right: 12px; }
+.caption-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; padding: 7px 12px; background: #fff6dc; color: #784600; font-size: 13px; border-radius: 8px; }
+.caption-notice button { min-height: 28px; color: var(--deep-blue); font-variant-numeric: tabular-nums; }
+.caption-notice .ghost-btn { padding: 3px 10px; }
+.caption-notice [role="alert"] { color: var(--red); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1.95fr) minmax(315px, 1fr); gap: 20px; }
 .player-col { min-width: 0; }
 .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 15px; overflow: hidden; background: #0e192e; }

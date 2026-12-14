@@ -81,6 +81,80 @@ else:
             self.assertFalse(list(self.jobs.rglob("audio.*")))
             self.assertEqual([entry["title"] for entry in app.list_jobs()], ["Previous"])
 
+    def test_untranslated_result_does_not_claim_bilingual_success(self):
+        self.send.side_effect = [
+            response({"upload_url": "https://example.org/audio"}),
+            response({"id": "abc"}),
+            response({"status": "completed", "language_code": "ja", "audio_duration": 268,
+                      "words": [{"text": "朝。", "start": 10590, "end": 13050},
+                                {"text": "夜。", "start": 128980, "end": 131000}]}),
+        ]
+        with patch.object(subtitles, "_google_once", side_effect=OSError("offline")), patch("time.sleep"):
+            job = self.process()
+        self.assertEqual(job["status"], "done")
+        self.assertIn("2 句未翻譯", job["message"])
+        job_id = job["workdir"].name
+        self.assertEqual(app.job_status(job_id)["message"], job["message"])
+        self.assertEqual(json.loads(app.job_result(job_id).body)["stats"]["translated"], 0)
+
+    def test_restore_missing_lines_only_when_present_in_recognition_text(self):
+        self.send.side_effect = [
+            response({"upload_url": "https://example.org/audio"}),
+            response({"id": "abc"}),
+            response({"status": "completed", "language_code": "ja", "audio_duration": 268,
+                      "text": "最初です。途中です。次です。最後です。",
+                      "words": [{"text": "最初です。", "start": 60000, "end": 62250},
+                                {"text": "次です。", "start": 128980, "end": 131000}]}),
+        ]
+        job = self.process()
+        data = json.loads(app.job_result(job["workdir"].name).body)
+        cues = data["cues"]
+        self.assertEqual([c["orig"] for c in cues], ["最初です。", "途中です。", "次です。", "最後です。"])
+        self.assertEqual([(c["start"], c["end"]) for c in cues],
+                         [(60000, 62250), (62250, 128980), (128980, 131000), (131000, 268000)])
+        self.assertEqual([c["i"] for c in cues if c.get("estimated")], [2, 4])
+        self.assertEqual(data["stats"]["translated"], 4)
+        self.assertEqual(data["stats"]["words"], 2)
+
+    def test_retry_only_missing_translations_and_preserve_saved_timing_and_history_order(self):
+        folder = self.jobs / "aa0011223344"
+        folder.mkdir()
+        path = folder / "result.json"
+        cues = [
+            {"start": 500, "end": 800, "orig": "朝", "trans": "早晨", "words": []},
+            {"start": 120000, "end": 124000, "orig": "夜", "trans": "", "words": []},
+            {"start": 142000, "end": 145000, "orig": "夜", "trans": "", "words": []},
+        ]
+        path.write_text(json.dumps({"lang": {"detected": "ja-JP", "target": "zh-TW"},
+                                    "cues": cues, "stats": {"translated": 1, "cues": 3}}))
+        modified = path.stat().st_mtime_ns
+        with patch.object(subtitles, "translate_texts", return_value=(["夜晚"], [])) as translate:
+            app.retry_translations(folder.name)
+            app.retry_translations(folder.name)
+        translate.assert_called_once_with(["夜"], "ja", "zh-TW")
+        self.send.assert_not_called()
+        data = json.loads(path.read_text())
+        for cue in cues[1:]:
+            cue["trans"] = "夜晚"
+        self.assertEqual(data["cues"], cues)
+        self.assertEqual(data["stats"]["translated"], 3)
+        self.assertEqual(path.stat().st_mtime_ns, modified)
+        self.assertIn("夜\n夜晚", subtitles.to_srt(data["cues"]))
+
+    def test_failed_translation_retry_preserves_saved_result(self):
+        folder = self.jobs / "aa0011223344"
+        folder.mkdir()
+        path = folder / "result.json"
+        before = json.dumps({"lang": {"detected": "ja", "target": "zh-TW"},
+                             "cues": [{"orig": "夜", "trans": ""}], "stats": {"translated": 0}})
+        path.write_text(before)
+        with patch.object(subtitles, "translate_texts", return_value=([""], ["offline"])):
+            with self.assertRaises(app.HTTPException) as failure:
+                app.retry_translations(folder.name)
+        self.assertEqual(failure.exception.status_code, 502)
+        self.assertEqual(path.read_text(), before)
+        self.send.assert_not_called()
+
     def test_preserves_punctuation_and_word_times_in_new_results(self):
         self.send.side_effect = [
             response({"upload_url": "https://example.org/audio"}),

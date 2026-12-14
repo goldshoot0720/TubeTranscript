@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, fmtTime } from "./api";
+import { api, captionGaps, fmtTime } from "./api";
 import { CaptionMode } from "./Preview";
 import { Icon } from "./Icon";
 import { attachPlayer } from "./player";
@@ -89,7 +89,14 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
   const [search, setSearch] = useState("");
   const [copied, setCopied] = useState(false);
   const [localFile, setLocalFile] = useState(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState("");
+  const [updated, setUpdated] = useState(null);
+  const cues = updated?.cues ?? data.cues;
+  const missing = cues.filter(cue => !cue.trans?.trim()).length;
   const video = data.video;
+  const gaps = captionGaps(cues, video.duration);
+  const estimated = cues.filter(cue => cue.estimated).length;
   const lang = data.lang.detected?.split(/[-_]/)[0] || "";
   const names = {en:"英文", ja:"日文", zh:"中文", ko:"韓文", es:"西班牙文", fr:"法文", de:"德文"};
   const modelNames = {"assemblyai-stt-3-7":"AssemblyAI-STT-3.7", "universal-2":"Universal-2"};
@@ -97,13 +104,16 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
   const meta = [fmtTime((video.duration || 0) * 1000), data.stats.cues + " 句",
     (names[lang] || lang.toUpperCase()) + " → " + (data.lang.target === "zh-TW" ? "繁中" : "簡中"), model, video.uploader].filter(Boolean);
   const query = search.trim().toLowerCase();
-  const matches = data.cues.map(cue => !query || [cue.orig, cue.trans].some(text => text?.toLowerCase().includes(query)));
+  const matches = cues.map(cue => !query || [cue.orig, cue.trans].some(text => text?.toLowerCase().includes(query)));
   const count = matches.filter(Boolean).length;
 
   useLayoutEffect(() => {
     player.current = attachPlayer(root.current, data, online?.media);
     return () => { clearTimeout(copyTimer.current); player.current.dispose(); };
   }, [data, online?.media]);
+  useLayoutEffect(() => {
+    if (updated) player.current.updateTranslations(updated);
+  }, [updated]);
   useEffect(() => { player.current.setCaptions(mode, offset); }, [data, mode, offset]);
   useEffect(() => {
     if (visible) window.scrollTo(0, 0);
@@ -111,6 +121,18 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
   }, [visible]);
 
   const chooseFile = () => fileInput.current.click();
+  async function retryTranslations() {
+    setRetrying(true);
+    setRetryError("");
+    try {
+      setUpdated(await api(`/api/jobs/${jobId}/retry-translations`, {method:"POST"}));
+    } catch (err) {
+      setRetryError(err.message);
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   function openFile(e) {
     const file = e.target.files[0];
     if (file) {
@@ -128,7 +150,7 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
     } else location.href = `/api/jobs/${jobId}/export?fmt=${btn.dataset.fmt}&mode=${btn.dataset.mode}`;
   }
   async function copyAll() {
-    const text = data.cues.map(c => `[${fmtTime(c.start)}] ${c.orig}${c.trans ? " / " + c.trans : ""}`).join("\n");
+    const text = cues.map(c => `[${fmtTime(c.start)}] ${c.orig}${c.trans ? " / " + c.trans : ""}`).join("\n");
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -146,6 +168,22 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
             <p id="rTitleTrans" hidden={!video.title_trans}>{video.title_trans}</p>
           </div>
           <div className="meta" id="rMeta">{meta.map((text, i) => <span key={i}>{text}</span>)}</div>
+          {missing > 0 && <div className="caption-notice" role="status">
+            <span>{missing === cues.length ? "尚未取得譯文，目前僅有原文。" : `有 ${missing} 句缺少譯文，播放和匯出時會保留原文。`}</span>
+            {!online && <button className="ghost-btn" type="button" onClick={retryTranslations} disabled={retrying}>
+              {retrying ? "補譯中…" : `補譯 ${missing} 句`}
+            </button>}
+            {retryError && <span role="alert">{retryError}</span>}
+          </div>}
+          {estimated > 0 && <div className="caption-notice">
+            已從辨識全文補回 {estimated} 句。標有「約」的時間為估算值，請回放確認。
+          </div>}
+          {gaps.length > 0 && <div className="caption-notice">
+            <span>以下時段沒有原文，可能是間奏或漏辨。點選時間可回放確認。</span>
+            {gaps.map(([start,end]) => <button type="button" key={start} onClick={() => player.current.seekTo(start)}>
+              {fmtTime(start)}–{fmtTime(end)}
+            </button>)}
+          </div>}
         </div>
 
         <div className="workspace">
@@ -202,7 +240,7 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
               </div>
               <button className="ghost-btn copy-btn" id="copyAll" onClick={copyAll}><Icon name={copied ? "check" : "copy"} size={15}/>{copied ? "已複製" : "複製全文"}</button>
             </div>
-            <VideoExport jobId={jobId} file={localFile} mode={mode} size={size} offset={offset} renderOnline={online?.renderVideo}/>
+            <VideoExport key={missing} jobId={jobId} file={localFile} mode={mode} size={size} offset={offset} renderOnline={online?.renderVideo}/>
           </div>
 
           <aside className="side">
@@ -216,10 +254,10 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
             </div>
             <div className="cue-list" id="cueList">
                 {!count && <p className="empty">{query ? "找不到符合的字幕" : "這部影片沒有字幕"}</p>}
-                {data.cues.map((cue, i) => <button type="button" className="cue" key={i} data-i={i}
+                {cues.map((cue, i) => <button type="button" className="cue" key={i} data-i={i}
                   hidden={!matches[i]}
                   onClick={() => player.current?.seekTo(cue.start)}>
-                  <span className="time">{fmtTime(cue.start)}</span>
+                  <span className="time">{cue.estimated && "約"}{fmtTime(cue.start)}</span>
                   <span><span className="o">{cue.orig}</span><span className="t">{cue.trans}</span></span>
                 </button>)}
               </div>

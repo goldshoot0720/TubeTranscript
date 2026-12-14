@@ -9,14 +9,18 @@ import html
 import json
 import os
 import re
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
+
+import certifi
 
 CACHE_PATH = Path(os.environ.get("TUBETRANSCRIPT_DATA_DIR", Path(__file__).resolve().parent)) / ".cache" / "translate.json"
 SEP = " ||| "
@@ -68,6 +72,21 @@ class TranslateError(RuntimeError):
     pass
 
 
+class RateLimited(TranslateError):
+    pass
+
+
+@cache
+def _translation_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    # Match urllib's default HTTPS protocol negotiation with a custom context.
+    context.set_alpn_protocols(["http/1.1"])
+    # The frozen interpreter can point at a CA directory on the build machine.
+    if not context.cert_store_stats()["x509_ca"]:
+        context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def _google_once(text: str, sl: str, tl: str) -> str:
     """用 urllib 呼叫 Google 翻譯的免費端點（requests 的 header 特徵會被回 429）。"""
     url = (
@@ -76,11 +95,12 @@ def _google_once(text: str, sl: str, tl: str) -> str:
     )
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=25, context=_translation_context()) as resp:
             raw = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
+        exc.close()
         if exc.code == 429:
-            raise TranslateError("rate-limited")
+            raise RateLimited("HTTP 429") from exc
         raise TranslateError(f"HTTP {exc.code}")
     data = json.loads(raw)
     if not data or not data[0]:
@@ -97,6 +117,8 @@ def _google(text: str, sl: str, tl: str, tries: int = 4) -> str:
     for attempt in range(tries):
         try:
             return _google_once(text, sl, tl)
+        except RateLimited:
+            raise
         except Exception as exc:  # noqa: BLE001
             last = exc
             if attempt + 1 < tries:
@@ -136,7 +158,7 @@ def translate_texts(
 
     for i, t in enumerate(texts):
         k = _key(t, sl, tl)
-        if k in cache:
+        if cache.get(k):
             results[i] = cache[k]
         elif not t.strip():
             results[i] = ""
@@ -150,6 +172,7 @@ def translate_texts(
 
     done = len(texts) - len(pending)
     lock = threading.Lock()
+    limited = threading.Event()
 
     def bump(n: int = 1) -> None:
         nonlocal done
@@ -159,6 +182,9 @@ def translate_texts(
                 on_progress(done, len(texts))
 
     def work(indices: list[int]) -> None:
+        if limited.is_set():
+            bump(len(indices))
+            return
         items = [texts[i].replace(SEP.strip(), " ").strip() for i in indices]
         joined = SEP.join(items)
         try:
@@ -171,14 +197,23 @@ def translate_texts(
                 bump(len(indices))
                 return
             raise TranslateError("batch split mismatch")
+        except RateLimited:
+            limited.set()
+            bump(len(indices))
+            return
         except TranslateError:
             if len(indices) == 1:
                 bump()
                 return
         # 退回逐句翻譯
-        for idx, item in zip(indices, items):
+        for position, (idx, item) in enumerate(zip(indices, items)):
+            if limited.is_set():
+                bump(len(indices) - position)
+                return
             try:
                 results[idx] = _google(item, sl, tl)
+            except RateLimited:
+                limited.set()
             except Exception:
                 results[idx] = ""
             bump(1)
@@ -202,6 +237,8 @@ def translate_texts(
         _flush_cache()
 
     missing = sum(1 for i in pending if not results[i])
+    if limited.is_set():
+        warnings.append("翻譯服務已限制請求（429），請稍後再補譯。")
     if missing:
         warnings.append(f"{missing} 句翻譯失敗，已保留原文")
     return results, warnings
@@ -430,6 +467,49 @@ def apply_translations(cues: Sequence[dict], texts: Sequence[str], translations:
         ratios = [((c["start"] - s0) / span, (c["end"] - s0) / span) for c in group]
         for c, piece in zip(group, slice_translations(full, ratios)):
             c["trans"] = piece
+
+
+def recover_gaps(cues: list[dict], text: str, duration_ms: int, lang: str) -> list[dict]:
+    """Only restore text between unambiguous timed passages. Never stretch existing cues."""
+    if not text or not cues or not cues[0].get("words"):
+        return cues
+    gap_ms = 30_000
+    blocks = [0]
+    for i in range(1, len(cues)):
+        if cues[i]["start"] - cues[i - 1]["end"] >= gap_ms:
+            blocks.append(i)
+    if len(blocks) == 1 and cues[0]["start"] < gap_ms and duration_ms - cues[-1]["end"] < gap_ms:
+        return cues
+
+    separator = "" if lang in NO_SPACE_LANGS else " "
+    full = separator.join(text.split())
+    restored = []
+    cursor = end = 0
+
+    def add_gap(fragment: str, until: int) -> None:
+        if until - end >= gap_ms and any(ch.isalnum() for ch in fragment):
+            for cue in cues_from_text(fragment, until - end, lang):
+                cue["start"] += end
+                cue["end"] += end
+                cue["estimated"] = True
+                restored.append(cue)
+
+    blocks.append(len(cues))
+    for first, stop in zip(blocks, blocks[1:]):
+        block = cues[first:stop]
+        phrase = separator.join(c["orig"] for c in block)
+        pos = full.find(phrase)
+        # Repeated verses and differences in spelling make placement uncertain.
+        if pos < cursor or full.rfind(phrase) != pos:
+            return cues
+        if separator and ((pos and full[pos - 1] != separator)
+                          or (pos + len(phrase) < len(full) and full[pos + len(phrase)] != separator)):
+            return cues
+        add_gap(full[cursor:pos], block[0]["start"])
+        restored.extend(block)
+        cursor, end = pos + len(phrase), block[-1]["end"]
+    add_gap(full[cursor:], duration_ms)
+    return restored
 
 
 def cues_from_text(text: str, duration_ms: int, lang: str) -> list[dict]:

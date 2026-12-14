@@ -4,6 +4,23 @@ import subtitles as subs
 
 
 class SubtitleTests(unittest.TestCase):
+    def test_uncertain_or_missing_text_does_not_fill_silence(self):
+        cues = subs.segment([{"t": "早安。", "s": 0, "e": 1500},
+                             {"t": "再見。", "s": 64000, "e": 65500}], "zh")
+        for text in ("", "早安。再見。", "早安。早安。再見。", "你好。中午好。再見。"):
+            with self.subTest(text=text):
+                self.assertEqual(subs.recover_gaps(cues, text, 130000, "zh"), cues)
+        self.assertEqual(cues[0]["end"], 1500)
+        self.assertEqual(cues[1]["end"], 65500)
+
+    def test_recovery_requires_whole_words_and_keeps_existing_word_times(self):
+        cues = subs.segment([{"t": "Hi.", "s": 31000, "e": 32000}], "en")
+        self.assertEqual(subs.recover_gaps(cues, "SayHi.", 34000, "en"), cues)
+        result = subs.recover_gaps(cues, "Welcome back. Hi.", 34000, "en")
+        self.assertEqual(result[0]["orig"], "Welcome back.")
+        self.assertEqual(result[0]["end"], 31000)
+        self.assertEqual(result[1], cues[0])
+
     def test_slow_speech_splits_by_duration_without_losing_the_sentence(self):
         words = [
             {"t": token, "s": i * 1000, "e": i * 1000 + 900}
@@ -70,6 +87,38 @@ class SubtitleTests(unittest.TestCase):
 
 
 class TranslationTests(unittest.TestCase):
+    def test_rate_limit_stops_further_batches_and_does_not_cache_empty_translations(self):
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+
+        inputs = [f"Line {i}" for i in range(10)]
+        progress = []
+        with patch.object(subs, "_cache", {}), patch.object(subs, "_flush_cache"), \
+                patch("urllib.request.urlopen", side_effect=HTTPError("", 429, "", {}, None)) as request, \
+                patch("time.sleep"):
+            result, warnings = subs.translate_texts(inputs, "en", "zh-TW", lambda n, _: progress.append(n), workers=1)
+            self.assertFalse(subs._cache)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(progress[-1], len(inputs))
+        self.assertEqual(result, [""] * len(inputs))
+        self.assertIn("429", " ".join(warnings))
+
+    def test_translator_has_trusted_roots_even_without_build_machine_certificates(self):
+        import ssl
+        from io import BytesIO
+        from unittest.mock import patch
+
+        subs._translation_context.cache_clear()
+        self.addCleanup(subs._translation_context.cache_clear)
+        empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with patch("ssl.create_default_context", return_value=empty), \
+                patch("urllib.request.urlopen", return_value=BytesIO(b'[[["ok"]]]')) as request:
+            self.assertEqual(subs._google_once("hello", "en", "zh-TW"), "ok")
+        context = request.call_args.kwargs.get("context", empty)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertGreater(context.cert_store_stats()["x509_ca"], 0)
+
     def test_failed_single_sentence_stops_after_four_attempts(self):
         import tempfile
         from pathlib import Path

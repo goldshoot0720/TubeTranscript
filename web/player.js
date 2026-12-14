@@ -355,6 +355,11 @@ export function attachPlayer(root, data, initialMedia) {
   return {
     openLocalMedia, seekTo, toggleFullscreen,
     pause() { if (state.playerReady) state.player.pauseVideo(); },
+    updateTranslations(result) {
+      state.data = result;
+      if (state.cueIdx >= 0) $("#subTrans").textContent = translation(result.cues[state.cueIdx]);
+      if (!video.hidden) updateLocalCaptions();
+    },
     setCaptions(mode, offset) {
       if (mode === state.mode && offset === state.offset) return;
       state.mode = mode;
