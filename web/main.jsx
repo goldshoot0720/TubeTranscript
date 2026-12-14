@@ -99,7 +99,7 @@ function Studio() {
     if (!desktop) {
       api("/api/health").then(h => {
         const ready = h.ytdlp && h.ffmpeg;
-        setHealth({kind:ready ? "ok" : "bad", text:ready ? "環境就緒" : h.ytdlp ? "缺少 ffmpeg" : "缺少 yt-dlp"});
+        setHealth({kind:ready ? "ok" : "bad", text:ready ? "環境就緒" : h.ytdlp ? "缺少 ffmpeg" : "缺少 yt-dlp", whisper:h.whisper});
       }).catch(() => setHealth({kind:"bad", text:"服務未連線"}));
       refreshHistory();
     }
@@ -199,7 +199,7 @@ function Studio() {
     <main>
       {!desktop && <>
         {page === "compose" && <StudioHeading/>}
-        <TranscriptionForm active={page === "compose"} onStart={start} busy={busy}/>
+        <TranscriptionForm active={page === "compose"} onStart={start} busy={busy} whisperAvailable={health.whisper}/>
       </>}
       {page === "compose" && <Progress progress={progress} error={error} retry={interrupted ? retry : null}/>}
       {!desktop && !reviewing && <>
@@ -207,7 +207,7 @@ function Studio() {
         <History key={page} history={history} open={loadResult} busy={busy}
           showAll={page === "compose" ? () => navigate("history") : undefined}/>
       </>}
-      {result && <Review key={result.id} data={result.data} jobId={result.id} visible={reviewing}
+      {result && <Review key={result.id + ":" + (result.data.revision || 0)} data={result.data} jobId={result.id} visible={reviewing}
         captions={captions} setCaptions={setCaptions}/>}
     </main>
   </>;

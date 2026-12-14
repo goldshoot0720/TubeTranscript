@@ -24,13 +24,15 @@ from typing import Any, Literal
 from urllib.parse import parse_qs, quote, urlsplit
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+import openai_review
 import subtitles as subs
+import whisper_review
 from assemblyai_client import AssemblyAI, AssemblyAIError
 from video_export import VideoExportError, render_video
 
@@ -236,7 +238,7 @@ def download_audio(job: dict, url: str, workdir: Path, cookies: str = "") -> Pat
 # ---------------------------------------------------------------- 主流程
 
 
-def _caption_timeline(job: dict, data: dict, lang: str, duration: float) -> list[dict]:
+def _caption_timeline(job: dict, data: dict, lang: str, duration: float, audio: Path | None = None) -> list[dict]:
     words = []
     has_timing = True
     for word in data.get("words") or []:
@@ -247,10 +249,23 @@ def _caption_timeline(job: dict, data: dict, lang: str, duration: float) -> list
         if (not isinstance(start, int) or not isinstance(end, int) or start < 0 or end < start
                 or (words and has_timing and start < words[-1]["s"])):
             has_timing = False
-        words.append({"t": text, "s": start, "e": end})
+        words.append({"t": text, "s": start, "e": end, "confidence": word.get("confidence")})
     if words and has_timing:
+        if audio:
+            _set(job, progress=88)
+            _log(job, "使用本機 OpenAI Whisper 複核低信心詞…")
+            report = whisper_review.review(audio, words, lang)
+            job["whisper"] = report
+            _log(job, report["message"], "warn" if report["status"] in ("failed", "unavailable") else "info")
+        for word in words:
+            word.pop("confidence")
+        _set(job, step=4, progress=90)
+        _log(job, "切分字幕時間軸…")
         return subs.segment(words, lang)
 
+    if audio:
+        job["whisper"] = {"status": "skipped", "message": "缺少詞級時間戳，已略過 Whisper 校正。"}
+    _set(job, step=4, progress=90)
     _log(job, "缺少完整的詞級時間戳，依句子長度估算時間。", "warn")
     text = data.get("text") or subs.join_words(words, lang)
     return subs.cues_from_text(text, int((duration or 60) * 1000), lang)
@@ -311,14 +326,15 @@ def run_pipeline(job: dict, req: dict) -> None:
         if meta["duration"] and meta["duration"] > 10800:
             _log(job, "影片超過 3 小時，處理時間會較長", "warn")
 
-        with AssemblyAI(key) as client:
-            with tempfile.TemporaryDirectory(dir=JOBS_DIR) as tmp:
-                _set(job, step=1, progress=8)
-                _log(job, "下載並轉換音訊（16kHz 單聲道 mp3）…")
-                audio = download_audio(job, url, Path(tmp), cookies)
-                _set(job, step=2, progress=41)
-                _log(job, "上傳音訊到 AssemblyAI…")
-                upload_url = client.upload(audio)
+        with tempfile.TemporaryDirectory(dir=JOBS_DIR) as tmp, AssemblyAI(key) as client:
+            _set(job, step=1, progress=8)
+            _log(job, "下載並轉換音訊（16kHz 單聲道 mp3）…")
+            audio = download_audio(job, url, Path(tmp), cookies)
+            _set(job, step=2, progress=41)
+            _log(job, "上傳音訊到 AssemblyAI…")
+            upload_url = client.upload(audio)
+            if not req.get("whisper"):
+                audio.unlink(missing_ok=True)
 
             _set(job, step=3, progress=52)
             _log(job, "送出語音辨識…")
@@ -330,19 +346,14 @@ def run_pipeline(job: dict, req: dict) -> None:
                 _set(job, progress=52 + min(0.98, elapsed / estimate) * 36)
 
             data = client.wait(tid, recognition_progress)
-        used_model = data.get("speech_model_used") or ""
-        _log(job, f"語音辨識完成（{used_model}）" if used_model else "語音辨識完成")
-        duration = meta["duration"] or data.get("audio_duration") or 0
-
-        detected = data.get("language_code") or (src if src != "auto" else "en")
-        lang_code = re.split(r"[-_]", detected, maxsplit=1)[0].lower()
-        if src in ("en", "ja", "ko") and detected and lang_code != src:
-            _log(job, f"注意：偵測到的語言是 {detected}，與指定語言不同", "warn")
-
-        # 5 切句
-        _set(job, step=4, progress=90)
-        _log(job, "切分字幕時間軸…")
-        cues = _caption_timeline(job, data, lang_code, duration)
+            used_model = data.get("speech_model_used") or ""
+            _log(job, f"語音辨識完成（{used_model}）" if used_model else "語音辨識完成")
+            duration = meta["duration"] or data.get("audio_duration") or 0
+            detected = data.get("language_code") or (src if src != "auto" else "en")
+            lang_code = re.split(r"[-_]", detected, maxsplit=1)[0].lower()
+            if src in ("en", "ja", "ko") and detected and lang_code != src:
+                _log(job, f"注意：偵測到的語言是 {detected}，與指定語言不同", "warn")
+            cues = _caption_timeline(job, data, lang_code, duration, audio if req.get("whisper") else None)
         if not cues:
             raise PipelineError("沒有辨識到任何語音內容（可能是純音樂或無人聲）。")
         cues = subs.recover_gaps(cues, data.get("text") or "", int(duration * 1000), lang_code)
@@ -369,6 +380,7 @@ def run_pipeline(job: dict, req: dict) -> None:
                 "duration": duration,
             },
             "speech_model_used": used_model,
+            "whisper": job.get("whisper"),
             "lang": {"detected": detected, "target": target},
             "cues": cues,
             "stats": {
@@ -404,6 +416,7 @@ class JobReq(BaseModel):
     src_lang: str = "auto"
     target_lang: str = "zh-TW"
     cookies: str = ""
+    whisper: bool = False
 
 
 class KeyReq(BaseModel):
@@ -452,7 +465,7 @@ def create_job(req: JobReq):
     if len(key) < 20:
         raise HTTPException(400, "請輸入 AssemblyAI API Key")
     # Retain only an opaque digest for matching concurrent requests, never the key.
-    identity = [_video_identity(url), req.src_lang, req.target_lang, req.cookies.strip(), key]
+    identity = [_video_identity(url), req.src_lang, req.target_lang, req.cookies.strip(), key, req.whisper]
     fingerprint = hashlib.sha256(json.dumps(identity).encode()).digest()
     job_id = uuid.uuid4().hex[:12]
     workdir = _job_path(job_id)
@@ -520,6 +533,66 @@ def job_result(job_id: str):
     return JSONResponse(json.loads(path.read_text("utf-8")))
 
 
+def _local_review(request: Request) -> None:
+    # Only the local studio may launch the user's CLI or change a saved transcript.
+    origin = request.headers.get("origin")
+    if (request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
+            or not request.client or request.client.host not in {"127.0.0.1", "::1"}
+            or request.headers.get("x-tubetranscript") != "review"
+            or (origin and origin != str(request.base_url).rstrip("/"))):
+        raise HTTPException(403, "請從本機字幕工作室開啟校對。")
+
+
+review_api = APIRouter(prefix="/api", dependencies=[Depends(_local_review)])
+
+
+@app.exception_handler(openai_review.ReviewError)
+async def review_error(request: Request, error: openai_review.ReviewError):
+    return JSONResponse({"detail": str(error)}, status_code=422)
+
+
+@review_api.get("/openai/status")
+def openai_status():
+    return openai_review.status()
+
+
+@review_api.post("/openai/login")
+def openai_login():
+    return openai_review.login()
+
+
+def _review_data(job_id: str, revision: int) -> dict:
+    path = _job_path(job_id) / "result.json"
+    if not re.fullmatch(r"[a-f0-9]{12}", job_id) or not path.is_file():
+        raise HTTPException(404, "找不到已完成的字幕。")
+    data = json.loads(path.read_text("utf-8"))
+    if data.get("revision", 0) != revision:
+        raise HTTPException(409, "字幕已在其他視窗更新，請重新開啟這筆紀錄。")
+    return data
+
+
+@review_api.post("/jobs/{job_id}/proofread")
+def proofread(job_id: str, revision: int, start: int = 0):
+    return openai_review.suggest(_review_data(job_id, revision), start)
+
+
+@review_api.post("/jobs/{job_id}/polish")
+def save_polish(job_id: str, review: openai_review.SaveReview):
+    with _jobs_lock:
+        if job_id in _retrying_translations:
+            raise HTTPException(409, "正在補譯，請稍後重新開啟這筆紀錄。")
+        data = _review_data(job_id, review.revision)
+        openai_review.apply_review(data, review)
+        path = _job_path(job_id) / "result.json"
+        _save_result(path, data, previous=path.stat())
+    if job := _jobs.get(job_id):
+        _log(job, _result_message(data["stats"]))
+    return data
+
+
+app.include_router(review_api)
+
+
 @app.post("/api/jobs/{job_id}/retry-translations")
 def retry_translations(job_id: str):
     path = _job_path(job_id) / "result.json"
@@ -545,6 +618,7 @@ def retry_translations(job_id: str):
                 raise HTTPException(429, warnings[0])
             raise HTTPException(502, "未取得譯文，已保留原字幕。請確認連線後再試。")
         subs.apply_translations(missing, texts, translated)
+        data["revision"] = data.get("revision", 0) + 1
         data["stats"]["translated"] = sum(bool((c.get("trans") or "").strip()) for c in cues)
         _save_result(path, data, previous=previous)
         if job := _jobs.get(job_id):
@@ -668,7 +742,8 @@ async def download_video(token: str):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "ytdlp": bool(shutil.which("yt-dlp")), "ffmpeg": bool(shutil.which("ffmpeg"))}
+    return {"ok": True, "ytdlp": bool(shutil.which("yt-dlp")), "ffmpeg": bool(shutil.which("ffmpeg")),
+            "whisper": whisper_review.available()}
 
 
 @app.get("/")

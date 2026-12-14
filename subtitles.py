@@ -497,7 +497,12 @@ def recover_gaps(cues: list[dict], text: str, duration_ms: int, lang: str) -> li
     blocks.append(len(cues))
     for first, stop in zip(blocks, blocks[1:]):
         block = cues[first:stop]
-        phrase = separator.join(c["orig"] for c in block)
+        # Match the provider's full transcript against its own pre-Whisper text.
+        phrase = separator.join(
+            _clean(separator.join(w.get("before_whisper", w["t"]) for w in c["words"]), lang)
+            if any("before_whisper" in w for w in c.get("words", [])) else c["orig"]
+            for c in block
+        )
         pos = full.find(phrase)
         # Repeated verses and differences in spelling make placement uncertain.
         if pos < cursor or full.rfind(phrase) != pos:

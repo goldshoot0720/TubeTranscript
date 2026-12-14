@@ -123,6 +123,13 @@ dialog::backdrop { background: #10213f73; }
 #forgetKey:hover, .bad { color: var(--red); }
 .key-status.ok { color: var(--green); }
 .hint { color: var(--muted); font-size: 13px; }
+.review-options { gap: 4px; }
+.review-options label, .chatgpt-login, .signed-in, .pick-all { display: flex; align-items: center; gap: 7px; }
+.review-options input, .proofread input { accent-color: var(--blue); width: 16px; height: 16px; margin: 0; flex: none; }
+.chatgpt-login { flex-wrap: wrap; margin-top: 3px; }
+.chatgpt-login button, .whisper-edit { color: var(--blue); }
+.signed-in { color: var(--green); gap: 4px; }
+.chatgpt-login [role=alert], .proofread [role=alert] { color: var(--red); }
 .primary-btn, .recovery button, .export-btn.primary {
   min-height: 49px; border-radius: 10px; background: var(--blue); color: white; font-size: 16px; font-weight: 620; gap: 10px;
 }
@@ -214,6 +221,19 @@ dialog::backdrop { background: #10213f73; }
 /* 播放器 */
 .has-result main { --container: 1320px; --gutter: clamp(24px, 4vw, 58px); padding-block: 28px; }
 .result-head { margin-bottom: 22px; overflow-wrap: anywhere; }
+.review-title, .proofread-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.review-title .titles { flex: 1 1 275px; }
+.review-title .proofread-btn { color: var(--blue); background: var(--sky); border-color: #cad9ff; }
+.whisper-edit { display: block; margin-top: 4px; }
+.proofread[open] { display: flex; flex-direction: column; gap: 14px; padding: 22px; width: min(94%, 620px); max-height: 86dvh; font-size: 14px; }
+.proofread .panel-head { flex: none; }
+.proofread .suggestions { overflow-y: auto; overscroll-behavior: contain; }
+.suggestions label { display: flex; align-items: baseline; gap: 12px; cursor: pointer; padding: 12px 4px; border-top: 1px solid var(--line); }
+.suggestions small, .suggestions del, .suggestions ins { display: block; overflow-wrap: anywhere; }
+.suggestions small, .suggestions del { color: var(--muted); }
+.suggestions ins { font-weight: 550; text-decoration: none; color: var(--green); }
+.proofread-actions { justify-content: end; }
+.proofread-actions > button:first-child:not(.ghost-btn) { margin-right: auto; color: var(--blue); }
 .titles h1 { font-size: clamp(20px, 1.85vw, 26px); letter-spacing: -.018em; }
 .titles p { color: var(--muted); margin-top: 4px; font-size: 14px; }
 .meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--muted); margin-top: 8px; }

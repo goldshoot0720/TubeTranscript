@@ -3,6 +3,7 @@ import { Icon } from "./Icon";
 import { KeyField } from "./KeyField";
 import { Preview } from "./Preview";
 import { startupGuide } from "./Header";
+import { OpenAILogin } from "./Proofread";
 
 const sources = {auto:"自動偵測", en:"英文 English", ja:"日文 日本語", ko:"韓文 한국어"};
 const targets = {"zh-TW":"繁體中文", "zh-CN":"簡體中文"};
@@ -60,7 +61,8 @@ export function VideoFields({ url, setUrl, source, setSource, target, setTarget,
   </>;
 }
 
-export function TranscriptionForm({ busy, onStart, onContinueLocal, initialDraft, active = true }) {
+export function TranscriptionForm({ busy, onStart, onContinueLocal, initialDraft, active = true, whisperAvailable }) {
+  const [whisper, setWhisper] = useState(true);
   const [advanced, setAdvanced] = useState(false);
   const [draft] = useState(() => new URLSearchParams(initialDraft ?? location.hash.slice(1)));
   const [url, setUrl] = useState(() => draft.get("video") || "");
@@ -87,7 +89,8 @@ export function TranscriptionForm({ busy, onStart, onContinueLocal, initialDraft
     }
     const apiKey = keyField.current.value();
     if (!apiKey) { keyField.current.focus(); return; }
-    onStart({ ...languages, url:video, api_key:apiKey, cookies:event.currentTarget.elements.cookies.value });
+    onStart({ ...languages, url:video, api_key:apiKey, cookies:event.currentTarget.elements.cookies.value,
+      whisper:!!whisperAvailable && whisper });
   }
 
   return <div className="compose-layout" hidden={!active}>
@@ -109,6 +112,13 @@ export function TranscriptionForm({ busy, onStart, onContinueLocal, initialDraft
         </div>
       </div> : <>
         <KeyField ref={keyField}/>
+        <div className="field review-options">
+          <label><input type="checkbox" checked={!!whisperAvailable && whisper} disabled={busy || !whisperAvailable}
+            onChange={e => setWhisper(e.target.checked)}/>OpenAI Whisper 本機輔助校正</label>
+          <p className="hint">{whisperAvailable ? "依音訊複核辨識信心較低的詞，保留逐字時間。" :
+            whisperAvailable === false ? "安裝 whisper-cli 與多語模型後即可使用。" : "檢查本機模型中…"}</p>
+          <OpenAILogin active={active} disabled={busy}/>
+        </div>
         <div className="adv-body field" id="advBody" hidden={!advanced}>
           <label htmlFor="cookies">遇到 YouTube 登入驗證時，讀取瀏覽器 Cookies</label>
           <select id="cookies" name="cookies">

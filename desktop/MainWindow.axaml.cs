@@ -43,13 +43,36 @@ public partial class MainWindow : Window
             if (!health.GetProperty("ytdlp").GetBoolean()) missing.Add("yt-dlp");
             if (!health.GetProperty("ffmpeg").GetBoolean()) missing.Add("ffmpeg");
             toolsReady = missing.Count == 0;
+            Whisper.IsEnabled = health.TryGetProperty("whisper", out var available) && available.GetBoolean();
+            Whisper.IsChecked = Whisper.IsEnabled;
+            WhisperHint.Text = Whisper.IsEnabled
+                ? "依音訊複核辨識信心較低的詞，保留逐字時間。"
+                : "安裝 whisper-cli 與多語模型後即可使用。";
             Generate.IsEnabled = toolsReady;
             HealthText.Text = toolsReady ? "本機服務已就緒" : "缺少影音處理工具";
             if (toolsReady) HealthDot.Fill = Brush.Parse("#17B885");
             else SetNotice($"請安裝 {string.Join("、", missing)} 後重新開啟 App。");
-            await LoadHistoryAsync();
+            await Task.WhenAll(LoadHistoryAsync(), CheckOpenAIAsync(false));
         }
         catch (Exception ex) { HealthText.Text = "本機服務未連線"; SetNotice(ex.Message); }
+    }
+
+    private async void OpenAILoginClicked(object? sender, RoutedEventArgs e) => await CheckOpenAIAsync(true);
+
+    private async Task CheckOpenAIAsync(bool login)
+    {
+        OpenAILogin.IsEnabled = false;
+        if (login) OpenAIStatus.Text = "請在瀏覽器完成登入…";
+        try
+        {
+            var status = await service.ChatGPTAsync(login, lifetime.Token);
+            bool signedIn = status.GetProperty("signed_in").GetBoolean();
+            OpenAILogin.IsVisible = !signedIn;
+            OpenAIStatus.Text = signedIn ? "已登入 ChatGPT，可在校閱頁潤色中文譯文。"
+                : status.GetProperty("installed").GetBoolean() ? "可在校閱頁潤色中文譯文" : "請先安裝 Codex CLI。";
+        }
+        catch (Exception ex) { OpenAIStatus.Text = ex.Message; }
+        finally { OpenAILogin.IsEnabled = true; }
     }
 
     private void SetNotice(string message)
@@ -219,7 +242,7 @@ public partial class MainWindow : Window
         ProgressDetail.Text = "";
         try
         {
-            var reply = await service.PostAsync("api/jobs", new { url, api_key = key,
+            var reply = await service.PostAsync("api/jobs", new { url, api_key = key, whisper = Whisper.IsChecked == true,
                 src_lang = SelectedTag(SourceLang), target_lang = SelectedTag(TargetLang), cookies = SelectedTag(Cookies) }, lifetime.Token);
             currentJob = reply.GetProperty("job_id").GetString()!;
             while (true)

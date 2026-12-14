@@ -89,6 +89,15 @@
                     <TextBlock Name="CacheHint" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
                     <TextBlock Name="KeyHint" Classes="muted" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
                   </StackPanel>
+                  <StackPanel Spacing="3">
+                    <CheckBox Name="Whisper" IsEnabled="False" Content="OpenAI Whisper 本機輔助校正" FontSize="14"/>
+                    <TextBlock Name="WhisperHint" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+                    <WrapPanel>
+                      <Button Name="OpenAILogin" Classes="link" Content="使用 ChatGPT 登入" Click="OpenAILoginClicked" IsEnabled="False"/>
+                      <TextBlock Name="OpenAIStatus" Classes="muted" FontSize="12" VerticalAlignment="Center"
+                                 Text="可在校閱頁潤色中文譯文" TextWrapping="Wrap"/>
+                    </WrapPanel>
+                  </StackPanel>
                   <StackPanel Name="AdvancedOptions" Spacing="6" IsVisible="False">
                     <TextBlock Classes="label" Text="需要登入時，讀取瀏覽器 Cookies" TextWrapping="Wrap"/>
                     <ComboBox Name="Cookies" AutomationProperties.Name="瀏覽器 Cookies" SelectedIndex="0">

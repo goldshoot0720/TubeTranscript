@@ -4,7 +4,8 @@
 
 ```
 YouTube 網址 → yt-dlp 抽音訊 → AssemblyAI 轉錄（詞級時間戳）
-            → 切句 → 整句翻譯 → 依時間分配 → 播放器 + 字幕檔
+            → Whisper 本機複核（選用）→ 切句 → 整句翻譯 → 依時間分配
+            → 校閱與 OpenAI 潤色（選用）→ 播放器 + 字幕檔
 ```
 
 ## Windows 桌面 App
@@ -78,11 +79,27 @@ brew install yt-dlp ffmpeg
 
 依照 [AssemblyAI 遷移指南](https://www.assemblyai.com/docs/pre-recorded-audio/assemblyai-stt-3-7-migration-guide)，程式會指定 `disfluencies: false` 減少口頭贅詞，並保留標點與數字格式。播放器在影片標題下方顯示服務回報的模型。舊紀錄沒有這個欄位時會略過顯示，開啟時不會重新轉錄。
 
+## 本機校正與潤色
+
+桌面版和本機網頁版支援以下兩項獨立功能。線上工作室無法使用電腦上的模型和登入狀態。
+
+### Whisper 複核原文
+
+安裝 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 的 `whisper-cli`，將多語版 GGML 模型放在 `~/.cache/whisper-models/`（例如 `ggml-large-v3-turbo-q8_0.bin`），或將環境變數 `TUBETRANSCRIPT_WHISPER_MODEL` 設為模型檔案路徑。重新啟動工作室後，若偵測到工具與模型，「OpenAI Whisper 本機輔助校正」預設開啟。
+
+產生新字幕仍須提供 AssemblyAI API Key。當辨識結果中有低信心詞時，Whisper 在本機聆聽音訊，僅在前後文、時間與辨識信心符合條件時替換原詞，保留原本的時間碼。校閱頁會列出更動前後的文字。模型無法使用或缺少詞級時間戳時，保留原轉錄。歷史紀錄沒有保留原始音訊。
+
+### 使用 ChatGPT 登入並校對中文
+
+1. 安裝 [OpenAI Codex CLI](https://developers.openai.com/codex/cli/)，按「使用 ChatGPT 登入」並在瀏覽器完成[登入](https://developers.openai.com/codex/auth/)。若本機 Codex 已用 ChatGPT 登入，工作室會直接顯示「已登入 ChatGPT」。
+2. 在新字幕或「最近紀錄」的校閱頁按「OpenAI 潤色校對」。按下「開始校對」才會透過本機 Codex 分批將原文與譯文送至 OpenAI，使用該帳號的 Codex 額度。校對不會上傳影音，也不需要另填 OpenAI API Key。
+3. 逐句比較建議，勾選後按「套用選取的譯文」。播放器、匯出和這筆紀錄會同步更新。原文與時間碼保持不變。若要復原，再次開啟「OpenAI 潤色校對」，按「還原譯文」與「確認還原」，即可回到每句第一次潤色前的版本。
+
 ## 設計重點
 
 | 項目 | 做法 |
 |---|---|
-| 音訊 | yt-dlp 取最佳音軌 → ffmpeg 轉 16kHz 單聲道 mp3，上傳結束或處理失敗時清除本機暫存 |
+| 音訊 | yt-dlp 取最佳音軌 → ffmpeg 轉 16kHz 單聲道 mp3。上傳完成即清除音訊，啟用 Whisper 時保留至複核完成。處理失敗時也會清除暫存 |
 | 轉錄 | AssemblyAI `/v2/transcript` 提供詞級時間戳。若時間戳缺漏或倒退，改用句子長度估算時間並記錄警告 |
 | 切句 | 先依句末標點切句；過長句子依逗號切成子句，最後才硬切（英 84 字／日 42 字／韓 40 字上限） |
 | 翻譯 | 以**整句**為單位翻譯（避免半句失去上下文），同一句被拆成多個字幕時，依時間比例分配譯文並盡量切在標點 |
@@ -107,7 +124,7 @@ yt-dlp -U
 桌面版和本機網頁產生新字幕時，若逐詞時間軸有 30 秒以上的空白，程式會比對辨識全文。能確定位置時會補回缺少的文字，用「約」標示估算的時間。若全文也沒有這段內容，補譯無法還原原文。校閱頁會列出仍然空白的長時段，包含片頭和片尾。點選時間可回放確認是間奏、靜音或漏辨。
 
 **翻譯看起來怪**
-翻譯使用 Google 翻譯的免費端點，逐句處理、沒有全文上下文，專有名詞或雙關語可能失準。可先匯出 SRT 再人工校對。
+初譯使用 Google 翻譯的免費端點逐句處理，專有名詞或雙關語可能失準。可在校閱頁使用「OpenAI 潤色校對」，或匯出 SRT 後人工校對。
 
 **影片無法內嵌播放**
 少數影片關閉了嵌入權限，播放器會顯示提示；字幕列表與匯出功能仍可正常使用。
@@ -121,6 +138,8 @@ yt-dlp -U
 ```
 app.py          FastAPI 任務管理、yt-dlp、轉錄流程與匯出
 assemblyai_client.py  金鑰驗證、音訊上傳、模型選擇與轉錄進度查詢
+whisper_review.py     本機 Whisper 音訊複核與詞級對齊
+openai_review.py      Codex 登入、分批校對、驗證建議與套用譯文
 tests/          轉錄流程、時間軸、翻譯對齊與字幕格式的離線測試
 subtitles.py    切句、整句翻譯與時間分配、SRT/ASS/VTT/TXT 產生
 web/            React 元件、播放器與瀏覽器金鑰儲存

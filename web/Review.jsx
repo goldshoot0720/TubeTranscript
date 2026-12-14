@@ -3,6 +3,7 @@ import { api, captionGaps, fmtTime } from "./api";
 import { CaptionMode } from "./Preview";
 import { Icon } from "./Icon";
 import { attachPlayer } from "./player";
+import { Proofread } from "./Proofread";
 
 const desktop = new URLSearchParams(location.search).get("desktop") === "1";
 
@@ -102,7 +103,8 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
   const modelNames = {"assemblyai-stt-3-7":"AssemblyAI-STT-3.7", "universal-2":"Universal-2"};
   const model = modelNames[data.speech_model_used] || data.speech_model_used;
   const meta = [fmtTime((video.duration || 0) * 1000), data.stats.cues + " 句",
-    (names[lang] || lang.toUpperCase()) + " → " + (data.lang.target === "zh-TW" ? "繁中" : "簡中"), model, video.uploader].filter(Boolean);
+    (names[lang] || lang.toUpperCase()) + " → " + (data.lang.target === "zh-TW" ? "繁中" : "簡中"),
+    model, data.whisper?.message, video.uploader].filter(Boolean);
   const query = search.trim().toLowerCase();
   const matches = cues.map(cue => !query || [cue.orig, cue.trans].some(text => text?.toLowerCase().includes(query)));
   const count = matches.filter(Boolean).length;
@@ -163,9 +165,13 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
     <section className="result" id="result" ref={root} hidden={!visible}>
         <div className="result-head">
 
-          <div className="titles">
-            <h1 id="rTitle">{video.title || "未命名影片"}</h1>
-            <p id="rTitleTrans" hidden={!video.title_trans}>{video.title_trans}</p>
+          <div className="review-title">
+            <div className="titles">
+              <h1 id="rTitle">{video.title || "未命名影片"}</h1>
+              <p id="rTitleTrans" hidden={!video.title_trans}>{video.title_trans}</p>
+            </div>
+            {!online && <Proofread jobId={jobId} data={updated || data} disabled={retrying}
+              onSaved={setUpdated} onPause={() => player.current?.pause()}/>}
           </div>
           <div className="meta" id="rMeta">{meta.map((text, i) => <span key={i}>{text}</span>)}</div>
           {missing > 0 && <div className="caption-notice" role="status">
@@ -240,7 +246,7 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
               </div>
               <button className="ghost-btn copy-btn" id="copyAll" onClick={copyAll}><Icon name={copied ? "check" : "copy"} size={15}/>{copied ? "已複製" : "複製全文"}</button>
             </div>
-            <VideoExport key={missing} jobId={jobId} file={localFile} mode={mode} size={size} offset={offset} renderOnline={online?.renderVideo}/>
+            <VideoExport key={(updated || data).revision || 0} jobId={jobId} file={localFile} mode={mode} size={size} offset={offset} renderOnline={online?.renderVideo}/>
           </div>
 
           <aside className="side">
@@ -258,7 +264,10 @@ export function Review({ data, jobId, visible, captions, setCaptions, online }) 
                   hidden={!matches[i]}
                   onClick={() => player.current?.seekTo(cue.start)}>
                   <span className="time">{cue.estimated && "約"}{fmtTime(cue.start)}</span>
-                  <span><span className="o">{cue.orig}</span><span className="t">{cue.trans}</span></span>
+                  <span><span className="o">{cue.orig}</span><span className="t">{cue.trans}</span>
+                    {cue.words?.filter(w => w.before_whisper).map((word, index) =>
+                      <small className="whisper-edit" key={index}>Whisper · {word.before_whisper} → {word.t}</small>)}
+                  </span>
                 </button>)}
               </div>
           </aside>

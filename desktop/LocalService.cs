@@ -66,6 +66,20 @@ internal sealed class LocalService : IDisposable
         return await ReadAsync(response, token);
     }
 
+    public async Task<JsonElement> ChatGPTAsync(bool login, CancellationToken token)
+    {
+        // Signing in can take longer than the normal 35-second API timeout.
+        using var auth = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+        {
+            BaseAddress = client.BaseAddress, Timeout = TimeSpan.FromMinutes(4)
+        };
+        auth.DefaultRequestHeaders.Add("X-TubeTranscript", "review");
+        using var response = login
+            ? await auth.PostAsync("api/openai/login", null, token)
+            : await auth.GetAsync("api/openai/status", token);
+        return await ReadAsync(response, token);
+    }
+
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response, CancellationToken token)
     {
         if (!response.IsSuccessStatusCode)
